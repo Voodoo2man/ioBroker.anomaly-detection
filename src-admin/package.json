@@ -6,7 +6,7 @@
 		"@iobroker/gui-components": "10.4.7",
 		"@iobroker/json-config": "10.1.27",
 		"@mui/icons-material": "^9.0.0",
-		"@mui/material": "^9.0.0",
+		"@mui/material": "^9.6.0",
 		"react": "^19.0.0",
 		"react-dom": "^19.0.0"
 	},
