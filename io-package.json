@@ -176,7 +176,8 @@
     },
     "messagebox": true,
     "supportedMessages": {
-      "custom": true
+      "custom": true,
+      "health": true
     },
     "dependencies": [
       {

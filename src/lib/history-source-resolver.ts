@@ -1,16 +1,35 @@
+/** A history instance and the state ID to query in that instance. */
 export interface HistorySource {
+	/** Complete adapter instance identifier. */
 	instanceId: string;
+	/** Configured state or resolved alias read target. */
 	sourceId: string;
 }
 
+/** Minimal read-only object access needed by history discovery. */
 export interface HistoryObjectStore {
+	/**
+	 * Reads an object by its complete foreign ID.
+	 *
+	 * @param id Full ioBroker object ID.
+	 */
 	getForeignObjectAsync(id: string): Promise<ioBroker.Object | null | undefined>;
 }
 
 /** Resolves enabled per-state history settings without querying a history database. */
 export class HistorySourceResolver {
+	/**
+	 * Creates a resolver using the provided object store.
+	 *
+	 * @param objects Object lookup interface used for state and instance metadata.
+	 */
 	public constructor(private readonly objects: HistoryObjectStore) {}
 
+	/**
+	 * Lists eligible enabled history instances, preferring the configured alias over its target.
+	 *
+	 * @param configuredSourceId State ID configured for monitoring.
+	 */
 	public async resolve(configuredSourceId: string): Promise<HistorySource[]> {
 		const configuredObject = await this.objects.getForeignObjectAsync(configuredSourceId);
 		if (!isStateObject(configuredObject)) {
@@ -52,12 +71,22 @@ export class HistorySourceResolver {
 	}
 }
 
-/** True only for a complete ioBroker adapter instance ID such as `influxdb.0`. */
+/**
+ * True only for a complete ioBroker adapter instance ID such as `influxdb.0`.
+ *
+ * @param value Candidate instance identifier.
+ */
 export function isCompleteInstanceId(value: unknown): boolean {
 	return typeof value === "string" && /^[A-Za-z0-9_-]+\.\d+$/.test(value);
 }
 
-/** Validates a persisted selection against the currently enabled history sources. */
+/**
+ * Validates a persisted selection against the currently enabled history sources.
+ *
+ * @param configuredSourceId State ID configured for monitoring.
+ * @param instanceId Persisted history adapter instance ID.
+ * @param candidates Currently available history sources.
+ */
 export function selectHistorySource(
 	configuredSourceId: string,
 	instanceId: string,

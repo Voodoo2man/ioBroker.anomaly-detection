@@ -1,13 +1,20 @@
 import { DEFAULT_MAX_SAMPLES, SampleSeries, type SampleSeriesData } from "./statistics";
 
+/** Serializable bounded sample series for the available temporal baseline scopes. */
 export interface TemporalModelData {
+	/** Baseline containing observations across all times. */
 	global: SampleSeriesData;
+	/** Time-of-day baselines keyed by bucket index. */
 	timeBuckets: Record<string, SampleSeriesData>;
+	/** Weekday and time-of-day baselines keyed by their combination. */
 	contextBuckets: Record<string, SampleSeriesData>;
 }
 
+/** Selected baseline and the scope that supplied it. */
 export interface Baseline {
+	/** Retained sample series used to evaluate a value. */
 	series: SampleSeries;
+	/** Most specific sufficiently trained scope, or the global fallback. */
 	scope: "context" | "time" | "global";
 }
 
@@ -20,6 +27,13 @@ export class TemporalModel {
 	private readonly timeBuckets = new Map<string, SampleSeries>();
 	private readonly contextBuckets = new Map<string, SampleSeries>();
 
+	/**
+	 * Initializes and restores the bounded temporal sample series.
+	 *
+	 * @param bucketMinutes Duration of each time-of-day bucket.
+	 * @param maxSamples Maximum samples retained per series.
+	 * @param data Optional serialized series to restore.
+	 */
 	public constructor(
 		private readonly bucketMinutes: number,
 		private readonly maxSamples = DEFAULT_MAX_SAMPLES,
@@ -34,6 +48,14 @@ export class TemporalModel {
 		}
 	}
 
+	/**
+	 * Adds an observation to the global and any enabled narrower baseline scopes.
+	 *
+	 * @param value Numeric observation to retain.
+	 * @param timestamp Observation timestamp in milliseconds.
+	 * @param useTimeContext Whether to populate time-of-day buckets.
+	 * @param useWeekdayContext Whether to populate weekday and time buckets.
+	 */
 	public add(value: number, timestamp: number, useTimeContext: boolean, useWeekdayContext: boolean): void {
 		this.global.add(value);
 		if (!useTimeContext) {
@@ -46,6 +68,14 @@ export class TemporalModel {
 		}
 	}
 
+	/**
+	 * Selects the most specific sufficiently populated baseline, falling back to the global series.
+	 *
+	 * @param timestamp Observation timestamp in milliseconds.
+	 * @param minSamples Minimum evidence required for a narrower baseline.
+	 * @param useTimeContext Whether to consider time-of-day baselines.
+	 * @param useWeekdayContext Whether to consider weekday and time baselines.
+	 */
 	public baseline(
 		timestamp: number,
 		minSamples: number,
@@ -68,10 +98,12 @@ export class TemporalModel {
 		return { series: this.global, scope: "global" };
 	}
 
+	/** Number of observations retained in the global sample series. */
 	public get sampleCount(): number {
 		return this.global.count;
 	}
 
+	/** Serializes all bounded temporal baseline scopes. */
 	public toJSON(): TemporalModelData {
 		return {
 			global: this.global.toJSON(),

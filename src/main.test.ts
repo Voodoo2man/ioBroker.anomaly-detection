@@ -1,6 +1,14 @@
 import { expect } from "chai";
 import { AdvancedDetectors } from "./lib/advanced-detectors";
 import { createContextPart } from "./lib/context-value";
+import {
+	contextValue,
+	isMeasuredNumber,
+	OrderedStateInputs,
+	ownRetrainSourceId,
+	missingSourceHealthFindings,
+} from "./lib/runtime-input";
+import { legacySourceId, isGeneratedSourceId, resolveSourceStorage } from "./lib/source-identity";
 import { detectMadDeviation, detectRateDeviation, detectStuck } from "./lib/detectors";
 import { createHistoryRequestOptions, sanitizeHistory, sanitizeHistoryWithDiagnostics } from "./lib/history-provider";
 import {
@@ -13,7 +21,6 @@ import { ContextualModel } from "./lib/model/contextual-model";
 import { SampleSeries } from "./lib/model/statistics";
 import { TemporalModel } from "./lib/model/temporal-model";
 import { scoreDetectors } from "./lib/scoring";
-import { cleanupStaleSources, type GeneratedSourceDevice, type SourceCleanupStore } from "./lib/source-cleanup";
 import { decisionRangeFor, evaluateCurrentSourceValue, parseStoredModel, SourceMonitor } from "./lib/source-monitor";
 const chartYDomain = (values: readonly number[], bounds: readonly number[] = []): { min: number; max: number } => {
 	const numeric = [...values, ...bounds].filter(value => Number.isFinite(value));
@@ -994,109 +1001,320 @@ describe("history source resolution", () => {
 	});
 });
 
-const cleanupStoreFor = (devices: GeneratedSourceDevice[]): { store: SourceCleanupStore; deleted: string[] } => {
-	const deleted: string[] = [];
-	return {
-		store: {
-			listGeneratedSourceDevices: () => Promise.resolve(devices),
-			deleteGeneratedSourceTree: id => {
-				deleted.push(id);
-				return Promise.resolve();
-			},
-		},
-		deleted,
-	};
-};
-
 describe("generated source cleanup", () => {
-	const namespace = "anomaly-detection.0";
-	const sourceIds = new Map([
-		["adapter.0.kept", "adapter_0_kept_a"],
-		["adapter.0.removed", "adapter_0_removed_b"],
-		["adapter.0.same-name", "adapter_0_same_name_c"],
-		["adapter_0_same-name", "adapter_0_same_name_d"],
-	]);
-	const safeId = (sourceId: string): string => sourceIds.get(sourceId) ?? "unknown";
-	const model = {} as ReturnType<typeof parseStoredModel>[string];
-
-	it("deletes only the removed source tree and its persisted model", async () => {
-		const { store, deleted } = cleanupStoreFor([
-			{ id: `${namespace}.sources.adapter_0_kept_a`, sourceId: "adapter.0.kept" },
-			{ id: `${namespace}.sources.adapter_0_removed_b`, sourceId: "adapter.0.removed" },
-		]);
-		const result = await cleanupStaleSources(
-			store,
-			namespace,
-			new Set(["adapter.0.kept"]),
-			{
-				adapter_0_kept_a: { ...model, configuredSourceId: "adapter.0.kept" },
-				adapter_0_removed_b: { ...model, configuredSourceId: "adapter.0.removed" },
-			},
-			safeId,
+	const kept = "adapter.0.kept";
+	const removed = "adapter.0.removed";
+	const keepKey = legacySourceId(kept);
+	const removeKey = legacySourceId(removed);
+	it("deletes only the removed source tree and its persisted models", () => {
+		const result = resolveSourceStorage(
+			new Set([kept]),
+			[
+				{ safeId: keepKey, sourceId: kept },
+				{ safeId: removeKey, sourceId: removed },
+			],
+			{ [keepKey]: { configuredSourceId: kept }, [removeKey]: { configuredSourceId: removed } },
+			{ [removeKey]: { configuredSourceId: removed } },
 		);
-		expect(deleted).to.deep.equal(["sources.adapter_0_removed_b"]);
-		expect(result.models).to.deep.equal({ adapter_0_kept_a: { ...model, configuredSourceId: "adapter.0.kept" } });
-		expect(result.removedSourceIds).to.deep.equal(["adapter.0.removed"]);
+		expect(result.staleDeviceIds).to.deep.equal([removeKey]);
+		expect(result.models).to.deep.equal({ [keepKey]: { configuredSourceId: kept } });
+		expect(result.predictive).to.deep.equal({});
 	});
-
-	it("uses persisted source metadata rather than a model key alone", async () => {
-		const { store } = cleanupStoreFor([]);
-		const result = await cleanupStaleSources(
-			store,
-			namespace,
-			new Set(["adapter.0.kept"]),
-			{ adapter_0_kept_a: { ...model, configuredSourceId: "adapter.0.removed" } },
-			safeId,
-		);
+	it("uses persisted source metadata rather than a model key alone", () => {
+		const result = resolveSourceStorage(new Set([kept]), [], { [keepKey]: { configuredSourceId: removed } }, {});
 		expect(result.models).to.deep.equal({});
 	});
-
-	it("retains configured sources even when their original state is temporarily unavailable", async () => {
-		const { store, deleted } = cleanupStoreFor([
-			{ id: `${namespace}.sources.adapter_0_kept_a`, sourceId: "adapter.0.kept" },
-		]);
-		const result = await cleanupStaleSources(
-			store,
-			namespace,
-			new Set(["adapter.0.kept"]),
-			{ adapter_0_kept_a: model },
-			safeId,
+	it("retains configured sources even when their original state is temporarily unavailable", () => {
+		const result = resolveSourceStorage(
+			new Set([kept]),
+			[{ safeId: keepKey, sourceId: kept }],
+			{ [keepKey]: { configuredSourceId: undefined } },
+			{},
 		);
-		expect(deleted).to.deep.equal([]);
-		expect(result.models).to.deep.equal({ adapter_0_kept_a: model });
+		expect(result.staleDeviceIds).to.deep.equal([]);
+		expect(result.models).to.deep.equal({ [keepKey]: { configuredSourceId: kept } });
 	});
-
-	it("uses source metadata to distinguish similarly sanitized source IDs", async () => {
-		const { store, deleted } = cleanupStoreFor([
-			{ id: `${namespace}.sources.adapter_0_same_name_c`, sourceId: "adapter.0.same-name" },
-			{ id: `${namespace}.sources.adapter_0_same_name_d`, sourceId: "adapter_0_same-name" },
-		]);
-		const result = await cleanupStaleSources(
-			store,
-			namespace,
-			new Set(["adapter.0.same-name"]),
-			{ adapter_0_same_name_c: model, adapter_0_same_name_d: model },
-			safeId,
+	it("uses source metadata to distinguish similarly sanitized source IDs", () => {
+		const a = "adapter.0.same-name";
+		const b = "adapter_0_same-name";
+		const ak = legacySourceId(a);
+		const bk = legacySourceId(b);
+		const result = resolveSourceStorage(
+			new Set([a]),
+			[
+				{ safeId: ak, sourceId: a },
+				{ safeId: bk, sourceId: b },
+			],
+			{ [ak]: { configuredSourceId: undefined }, [bk]: { configuredSourceId: undefined } },
+			{},
 		);
-		expect(deleted).to.deep.equal(["sources.adapter_0_same_name_d"]);
-		expect(result.models).to.deep.equal({ adapter_0_same_name_c: model });
+		expect(result.staleDeviceIds).to.deep.equal([bk]);
+		expect(result.models).to.deep.equal({ [ak]: { configuredSourceId: a } });
 	});
-
-	it("retains unrecognized trees and lets a re-added source start without an old model", async () => {
-		const { store, deleted } = cleanupStoreFor([
-			{ id: `${namespace}.sources.user_created`, sourceId: "adapter.0.removed" },
-			{ id: "other-adapter.0.sources.adapter_0_removed_b", sourceId: "adapter.0.removed" },
-		]);
-		const removed = await cleanupStaleSources(store, namespace, new Set(), { adapter_0_removed_b: model }, safeId);
-		expect(deleted).to.deep.equal([]);
-		expect(removed.models).to.deep.equal({});
-		const readded = await cleanupStaleSources(
-			store,
-			namespace,
-			new Set(["adapter.0.removed"]),
-			removed.models,
-			safeId,
-		);
+	it("retains unrecognized trees and lets a re-added source start without an old model", () => {
+		const devices = [
+			{ safeId: "user_created", sourceId: removed },
+			{ safeId: "other.namespace", sourceId: removed },
+		];
+		const result = resolveSourceStorage(new Set(), devices, { [removeKey]: { configuredSourceId: removed } }, {});
+		expect(result.staleDeviceIds).to.deep.equal([]);
+		expect(result.models).to.deep.equal({});
+		const readded = resolveSourceStorage(new Set([removed]), devices, result.models, result.predictive);
 		expect(readded.models).to.deep.equal({});
+	});
+});
+
+describe("runtime measurement safety", () => {
+	const state = (val: ioBroker.StateValue, ts = 1000, ack = true, q?: ioBroker.State["q"]): ioBroker.State =>
+		({ val, ts, ack, q }) as ioBroker.State;
+	it("filters explicitly bad quality and unacknowledged historical rows without requiring optional provider fields", () => {
+		const samples = sanitizeHistory(
+			[
+				{ val: 10, ts: 1000 },
+				{ val: 11, ts: 2000, ack: true, q: 0 },
+				{ val: 12, ts: 3000, ack: 1, q: "0" },
+				{ val: 13, ts: 4000, ack: "1", q: null },
+				{ val: 14, ts: 5000, ack: false },
+				{ val: 15, ts: 6000, ack: 0 },
+				{ val: 16, ts: 7000, ack: "0" },
+				{ val: 17, ts: 8000, ack: true, q: 0x42 },
+				{ val: 18, ts: 9000, q: 0x01 },
+				{ val: 19, ts: 10000, q: "66" },
+			],
+			100,
+		);
+		expect(samples.map(sample => sample.value)).to.deep.equal([10, 11, 12, 13]);
+	});
+
+	it("accepts only good acknowledged numeric values and contexts, including zero and false", () => {
+		expect(isMeasuredNumber(state(0))).to.equal(true);
+		expect(isMeasuredNumber(state(0, 1000, true, 0))).to.equal(true);
+		for (const q of [1, 2, 16, 32, 64, 128, 0x42] as const) {
+			expect(isMeasuredNumber(state(10, 1000, true, q))).to.equal(false);
+			expect(contextValue("context", state(false, 1000, true, q))).to.equal(undefined);
+		}
+		expect(isMeasuredNumber(state(10, 1000, false))).to.equal(false);
+		expect(isMeasuredNumber(state(null))).to.equal(false);
+		expect(contextValue("context", state(false))).to.equal(false);
+		expect(contextValue("context", state("off"))).to.equal("off");
+		expect(contextValue("context", state(false, 1000, false))).to.equal(undefined);
+		expect(contextValue("context", null)).to.equal(undefined);
+	});
+	it("rejects older events and prevents initial snapshots from replacing newer events or deletion", () => {
+		const inputs = new OrderedStateInputs();
+		const revision = inputs.revision("context");
+		expect(inputs.accept("context", state(true, 2000))).to.equal(true);
+		expect(inputs.accept("context", state(false, 1000), revision)).to.equal(false);
+		expect(inputs.accept("context", state(false, 1999))).to.equal(false);
+		const beforeDeletion = inputs.revision("context");
+		expect(inputs.accept("context", null)).to.equal(true);
+		expect(inputs.accept("context", state(true, 3000), beforeDeletion)).to.equal(false);
+		expect(inputs.accept("context", state(true, 2001))).to.equal(true);
+	});
+	it("rejects delayed duplicates after deletion but accepts quality corrections and pending snapshots", () => {
+		const inputs = new OrderedStateInputs();
+		expect(inputs.accept("source", state(10, 100))).to.equal(true);
+		expect(inputs.accept("source", null)).to.equal(true);
+		expect(inputs.accept("source", state(10, 100))).to.equal(false);
+		expect(inputs.accept("source", state(11, 101))).to.equal(true);
+		expect(inputs.accept("source", state(11, 102, true, 0x42))).to.equal(true);
+		expect(inputs.accept("source", state(11, 102))).to.equal(true);
+		expect(inputs.accept("source", null, undefined, false)).to.equal(true);
+		expect(inputs.accept("source", state(11, 102))).to.equal(true);
+	});
+
+	it("accepts retrain only from the exact instance path", () => {
+		expect(ownRetrainSourceId("anomaly-detection.0", "anomaly-detection.0.sources.my_id.retrain")).to.equal(
+			"my_id",
+		);
+		for (const id of [
+			"other.0.sources.my_id.retrain",
+			"anomaly-detection.1.sources.my_id.retrain",
+			"prefix.anomaly-detection.0.sources.my_id.retrain",
+			"anomaly-detection.0.sources.my_id.retrain.extra",
+			"sources.my_id.retrain",
+		]) {
+			expect(ownRetrainSourceId("anomaly-detection.0", id)).to.equal(undefined);
+		}
+	});
+	it("reports only sustained missing configured sources in Admin health", () => {
+		const states = new Map([
+			["missing", 1000],
+			["recent", 59000],
+			["notConfigured", 0],
+		]);
+		const ids = new Map([
+			["missing", "a"],
+			["recent", "b"],
+		]);
+		expect(missingSourceHealthFindings(states, ids, "anomaly-detection.0", 60999)).to.deep.equal([]);
+		const findings = missingSourceHealthFindings(states, ids, "anomaly-detection.0", 61000);
+		expect(findings).to.have.length(1);
+		expect(findings[0]).to.include({
+			check: "configuredSourceMissing",
+			severity: "warning",
+			lens: "config",
+			subject: "anomaly-detection.0.sources.a",
+		});
+		states.delete("missing");
+		expect(missingSourceHealthFindings(states, ids, "anomaly-detection.0", 61001)).to.deep.equal([]);
+	});
+	it("clears active alarms and continuity without losing the trained baseline", () => {
+		const monitor = new SourceMonitor({
+			id: "source",
+			enabled: true,
+			minimumSamples: 5,
+			timeContext: false,
+			enableMad: true,
+			enableRate: false,
+			minimumAnomalyDurationMinutes: 0,
+		});
+		for (let i = 1; i <= 8; i++) {
+			monitor.observe(10, i * 1000);
+		}
+		expect(monitor.observe(50, 9000)?.detected).to.equal(true);
+		const snapshot = monitor.toJSON();
+		monitor.clearActiveAnomaly();
+		const cleared = monitor.toJSON();
+		expect(cleared.detected).to.equal(false);
+		expect(cleared.anomalySince).to.equal(undefined);
+		expect(cleared.lastTimestamp).to.equal(snapshot.lastTimestamp);
+		expect(cleared.value).to.deep.equal(snapshot.value);
+		const restored = new SourceMonitor(
+			{ id: "source", enabled: true, minimumSamples: 5, timeContext: false },
+			cleared,
+		);
+		expect(restored.sampleCount).to.equal(8);
+	});
+	it("continues learning without exposing alarms while history monitoring is paused, then resumes when enabled", () => {
+		const monitor = new SourceMonitor({
+			id: "source",
+			enabled: true,
+			minimumSamples: 5,
+			timeContext: false,
+			enableMad: true,
+			enableRate: false,
+			minimumAnomalyDurationMinutes: 0,
+		});
+		for (let i = 1; i <= 8; i++) {
+			monitor.observe(10, i * 1000, undefined, true, false);
+		}
+		const paused = monitor.observe(50, 9000, undefined, true, false);
+		expect(paused).to.include({
+			statusCode: "learning",
+			detected: false,
+			score: 0,
+			evaluationAvailable: false,
+			reasonCode: "monitoring_paused",
+		});
+		expect(monitor.diagnosticSnapshots.at(-1)?.detected).to.equal(false);
+		expect(monitor.sampleCount).to.equal(8);
+		expect(monitor.observe(50, 10000)?.detected).to.equal(true);
+	});
+});
+
+describe("source identity collision migration", () => {
+	const prefix = "very.long.configured.source.with.identical.prefix.".repeat(2);
+	const a = `${prefix}Aa`;
+	const b = `${prefix}BB`;
+	const base = legacySourceId(a);
+	it("keeps existing generated IDs and relocates explicitly owned snapshots without overwriting the first source", () => {
+		expect(base).to.equal(legacySourceId(b));
+		const storage = resolveSourceStorage(
+			new Set([b, a]),
+			[{ safeId: base, sourceId: a }],
+			{ [base]: { configuredSourceId: b, sample: 7 } },
+			{ [base]: { basis: 7 } },
+		);
+		const second = storage.ids.get(b)!;
+		expect(storage.ids.get(a)).to.equal(base);
+		expect(second).not.to.equal(base);
+		expect(isGeneratedSourceId(b, second)).to.equal(true);
+		expect(storage.models[second]).to.deep.equal({ configuredSourceId: b, sample: 7 });
+		expect(storage.predictive[second]).to.equal(undefined);
+		expect(storage.predictive[base]).to.equal(undefined);
+		const orphanKey = Object.keys(storage.predictive)[0];
+		expect(orphanKey).to.match(/^unassigned_/);
+		expect(storage.predictive[orphanKey]).to.deep.equal({ basis: 7, identityUnassigned: true });
+		const interrupted = resolveSourceStorage(
+			new Set([a, b]),
+			[{ safeId: base, sourceId: a }],
+			{ [base]: { configuredSourceId: b, sample: 7 } },
+			storage.predictive,
+		);
+		expect(interrupted.ids.get(b)).to.equal(second);
+		expect(interrupted.predictive).to.deep.equal(storage.predictive);
+		expect(storage.models[base]).to.equal(undefined);
+		const restarted = resolveSourceStorage(
+			new Set([a, b]),
+			[
+				{ safeId: base, sourceId: a },
+				{ safeId: second, sourceId: b },
+			],
+			storage.models,
+			storage.predictive,
+		);
+		expect(restarted.ids.get(b)).to.equal(second);
+		expect(restarted.models[second]).to.deep.equal(storage.models[second]);
+		expect(restarted.predictive).to.deep.equal(storage.predictive);
+	});
+	it("does not assign an ambiguous pre-provenance snapshot to an unrelated source", () => {
+		const storage = resolveSourceStorage(
+			new Set([a, b]),
+			[],
+			{ [base]: { configuredSourceId: undefined, sample: 7 } },
+			{},
+		);
+		expect(storage.ids.get(a)).not.to.equal(storage.ids.get(b));
+		expect(storage.ids.get(a)).not.to.equal(base);
+		expect(storage.ids.get(b)).not.to.equal(base);
+		const orphanKey = Object.keys(storage.models)[0];
+		expect(orphanKey).to.match(/^unassigned_/);
+		expect(storage.models[orphanKey]).to.deep.equal({
+			configuredSourceId: undefined,
+			sample: 7,
+			identityUnassigned: true,
+		});
+		const restarted = resolveSourceStorage(new Set([a]), [], storage.models, storage.predictive);
+		expect(restarted.models[restarted.ids.get(a)!]).to.equal(undefined);
+		expect(restarted.models[orphanKey]).to.deep.equal(storage.models[orphanKey]);
+	});
+	it("keeps explicitly owned forecasts and stamps unambiguous legacy forecasts before moving the anomaly model", () => {
+		const devices = [{ safeId: base, sourceId: a }];
+		const original = { [base]: { configuredSourceId: b, sample: 7 } };
+		const storage = resolveSourceStorage(new Set([a, b]), devices, original, {
+			[base]: { configuredSourceId: b, basis: 7 },
+		});
+		const second = storage.ids.get(b)!;
+		expect(storage.predictive[second]).to.deep.equal({ configuredSourceId: b, basis: 7 });
+		const resumed = resolveSourceStorage(new Set([a, b]), devices, original, storage.predictive);
+		expect(resumed.ids.get(b)).to.equal(second);
+		expect(resumed.predictive).to.deep.equal(storage.predictive);
+		const legacy = resolveSourceStorage(new Set([a]), devices, {}, { [base]: { basis: 8 } });
+		expect(legacy.predictive[base]).to.deep.equal({ configuredSourceId: a, basis: 8 });
+	});
+	it("keeps historical ownership until both snapshot migrations are durable", () => {
+		const devices = [{ safeId: base, sourceId: a }];
+		const original = { [base]: { sample: 7, configuredSourceId: undefined } };
+		const forecast = { [base]: { basis: 9, configuredSourceId: b } };
+		const storage = resolveSourceStorage(new Set([a]), devices, original, forecast);
+		expect(storage.models[base]).to.equal(undefined);
+		const orphanKey = Object.keys(storage.models)[0];
+		expect(storage.models[orphanKey]).to.include({ sample: 7, identityUnassigned: true });
+		expect(storage.predictionCheckpoint).to.deep.equal(forecast);
+		expect(storage.predictive).to.deep.equal({});
+		const resumed = resolveSourceStorage(new Set([a]), devices, storage.models, storage.predictionCheckpoint);
+		expect(resumed.models).to.deep.equal(storage.models);
+		expect(resumed.predictive).to.deep.equal(storage.predictive);
+		const conflict = resolveSourceStorage(
+			new Set([a, b]),
+			devices,
+			{ [base]: { configuredSourceId: b } },
+			{ [base]: { basis: 9 } },
+		);
+		expect(conflict.predictionCheckpoint[base]).to.include({ identityUnassigned: true });
+		const interrupted = resolveSourceStorage(new Set([a]), devices, conflict.models, conflict.predictionCheckpoint);
+		expect(interrupted.predictive[base]).to.equal(undefined);
+		expect(Object.values(interrupted.predictive)[0]).to.include({ identityUnassigned: true, basis: 9 });
 	});
 });

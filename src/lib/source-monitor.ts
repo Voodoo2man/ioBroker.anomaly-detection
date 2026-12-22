@@ -208,6 +208,8 @@ export interface SourceModelData {
 	 *
 	 */
 	configuredSourceId?: string;
+	/** True if a legacy collision prevented determining the original source. */
+	identityUnassigned?: boolean;
 	/**
 	 *
 	 */
@@ -476,7 +478,7 @@ export function unavailableObservation(
 		score: 0,
 		detected: false,
 		status: "learning",
-		reason: "Current source value unavailable after model reset",
+		reason: "Current source value unavailable",
 		sampleCount,
 		baselineScope: "insufficient",
 		activeContext: "",
@@ -503,6 +505,7 @@ export function unavailableObservation(
  * @param contextKey Context used to select an appropriate baseline.
  * @param requiredSamples Minimum samples required for evaluation.
  * @param evaluatedAt Timestamp to assign to an unavailable result.
+ * @param monitoringEnabled Whether active anomaly detection is enabled.
  */
 export function evaluateCurrentSourceValue(
 	monitor: SourceMonitor,
@@ -511,6 +514,7 @@ export function evaluateCurrentSourceValue(
 	contextKey: string | undefined,
 	requiredSamples: number,
 	evaluatedAt: number,
+	monitoringEnabled = true,
 ): ObservationResult {
 	if (
 		timestamp !== undefined &&
@@ -519,7 +523,7 @@ export function evaluateCurrentSourceValue(
 		typeof value === "number" &&
 		Number.isFinite(value)
 	) {
-		const result = monitor.evaluateCurrent(value, timestamp, contextKey);
+		const result = monitor.evaluateCurrent(value, timestamp, contextKey, monitoringEnabled);
 		if (result) {
 			return result;
 		}
@@ -545,8 +549,8 @@ export class SourceMonitor {
 
 	/**
 	 *
-	 * @param settings
-	 * @param data
+	 * @param settings Source training and detector configuration.
+	 * @param data Previously persisted model, when available.
 	 */
 	public constructor(
 		private readonly settings: SourceSettings,
@@ -596,19 +600,24 @@ export class SourceMonitor {
 
 	/**
 	 *
-	 * @param value
-	 * @param timestamp
-	 * @param contextKey
+	 * @param value Incoming numeric measurement.
+	 * @param timestamp Timestamp associated with the measurement.
+	 * @param contextKey Optional context used to select a baseline.
 	 * @param learn Whether the observation updates training and timestamp state.
+	 * @param monitoringEnabled Whether active anomaly detection is enabled.
 	 */
 	public observe(
 		value: unknown,
 		timestamp: number,
 		contextKey?: string,
 		learn = true,
+		monitoringEnabled = true,
 	): ObservationResult | undefined {
 		if (typeof value !== "number" || !Number.isFinite(value) || !Number.isFinite(timestamp)) {
 			return undefined;
+		}
+		if (!monitoringEnabled) {
+			this.clearActiveAnomaly(false);
 		}
 		const isNewSample = learn && this.isNewTimestamp(timestamp);
 		const minSamples = this.settings.minimumSamples ?? DEFAULTS.minimumSamples;
@@ -721,7 +730,12 @@ export class SourceMonitor {
 		}
 		const scoring = scoreDetectors(results);
 		if (isNewSample) {
-			this.updatePersistentDetection(state, scoring.score, timestamp, threshold);
+			if (monitoringEnabled) {
+				this.updatePersistentDetection(state, scoring.score, timestamp, threshold);
+			} else {
+				state.detected = false;
+				state.anomalySince = undefined;
+			}
 		}
 		const isStrongAnomaly = scoring.score >= threshold;
 		const learningNewContext = contextIsLearning;
@@ -807,6 +821,19 @@ export class SourceMonitor {
 							),
 						),
 		};
+		if (!monitoringEnabled) {
+			observation.score = 0;
+			observation.detected = false;
+			observation.status = "learning";
+			observation.statusCode = "learning";
+			observation.severity = "normal";
+			observation.reason = "Monitoring paused after historical training; enable automatic monitoring in settings";
+			observation.reasonCode = "monitoring_paused";
+			observation.evaluationAvailable = false;
+			observation.lastAnomaly = undefined;
+			observation.anomalySince = undefined;
+			observation.detectors = [];
+		}
 		if (isNewSample) {
 			this.diagnostics.push({
 				timestamp,
@@ -875,12 +902,37 @@ export class SourceMonitor {
 		return this.valueModel.sampleCount >= (this.settings.minimumSamples ?? DEFAULTS.minimumSamples);
 	}
 
-	/** Whether a timestamp is newer than the last learned sample. */
+	/**
+	 * Clear active alarms and continuity after a missing measurement, without discarding trained baselines.
+	 *
+	 * @param breakContinuity Whether to discard continuity across an unavailable interval.
+	 */
+	public clearActiveAnomaly(breakContinuity = true): void {
+		for (const state of this.scopedStates.values()) {
+			state.detected = false;
+			state.anomalySince = undefined;
+		}
+		// An unavailable interval is not evidence that the measured value stayed constant.
+		if (breakContinuity) {
+			this.repeatedSince = undefined;
+			this.lastValue = undefined;
+		}
+	}
+
+	/**
+	 * Whether a timestamp is newer than the last learned sample.
+	 *
+	 * @param timestamp Candidate measurement timestamp.
+	 */
 	public isNewTimestamp(timestamp: number): boolean {
 		return Number.isFinite(timestamp) && (this.lastTimestamp === undefined || timestamp > this.lastTimestamp);
 	}
 
-	/** Whether a timestamp predates the last learned sample. */
+	/**
+	 * Whether a timestamp predates the last learned sample.
+	 *
+	 * @param timestamp Candidate measurement timestamp.
+	 */
 	public isStaleTimestamp(timestamp: number): boolean {
 		return Number.isFinite(timestamp) && this.lastTimestamp !== undefined && timestamp < this.lastTimestamp;
 	}
@@ -896,9 +948,15 @@ export class SourceMonitor {
 	 * @param value Current value to evaluate.
 	 * @param timestamp Timestamp associated with the current value.
 	 * @param contextKey Optional context used to select the baseline.
+	 * @param monitoringEnabled Whether active anomaly detection is enabled.
 	 */
-	public evaluateCurrent(value: unknown, timestamp: number, contextKey?: string): ObservationResult | undefined {
-		return this.observe(value, timestamp, contextKey, false);
+	public evaluateCurrent(
+		value: unknown,
+		timestamp: number,
+		contextKey?: string,
+		monitoringEnabled = true,
+	): ObservationResult | undefined {
+		return this.observe(value, timestamp, contextKey, false, monitoringEnabled);
 	}
 
 	/**
@@ -1155,10 +1213,10 @@ function expectedRangeFor(
 /**
  * Inverse of detectMadDeviation at the configured anomaly threshold.
  *
- * @param medianValue
- * @param mad
- * @param sensitivity
- * @param threshold
+ * @param medianValue Centre of the learned distribution.
+ * @param mad Median absolute deviation of the learned distribution.
+ * @param sensitivity Configured detector scale.
+ * @param threshold Required anomaly score in percent.
  */
 export function decisionRangeFor(
 	medianValue: number,
@@ -1180,8 +1238,9 @@ function finiteOrUndefined(value: number): number | undefined {
 }
 
 /**
+ * Parses and validates persisted anomaly snapshots.
  *
- * @param value
+ * @param value Serialized snapshot map.
  */
 export function parseStoredModel(value: unknown): Record<string, SourceModelData> {
 	if (typeof value !== "string") {

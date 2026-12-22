@@ -22,6 +22,16 @@ function requestTab(harness) {
 	});
 }
 
+function requestHealth(harness) {
+	return new Promise((resolve, reject) => {
+		const timeout = setTimeout(() => reject(new Error("Admin health request timed out")), 5_000);
+		harness.sendTo("anomaly-detection.0", "getHealth", {}, response => {
+			clearTimeout(timeout);
+			resolve(response);
+		});
+	});
+}
+
 tests.integration(path.join(__dirname, ".."), {
 	defineAdditionalTests({ suite, it }) {
 		let savedModels;
@@ -226,6 +236,7 @@ tests.integration(path.join(__dirname, ".."), {
 				const [normal] = await requestTab(harness);
 				assert.equal(normal.evaluation.expected, 10);
 				assert.equal(normal.evaluation.detected, false);
+				assert.deepEqual(await requestHealth(harness), [], "Health returns a raw findings array");
 				assert.ok(
 					normal.predictive.points.every(
 						point => Number.isFinite(point.value) && Number.isFinite(point.timestamp),
@@ -256,6 +267,35 @@ tests.integration(path.join(__dirname, ".."), {
 				assert.equal(outlier.evaluation.expected, 10);
 				assert.equal(outlier.evaluation.score, 100);
 				assert.equal((await harness.states.getStateAsync(`${base}.analysis.actual`)).ack, true);
+				// Confirmed but bad-quality substitutes must clear an active alert without entering either baseline.
+				const badTimestamp = Date.now() + 1;
+				await harness.states.setStateAsync(sourceId, { val: 12345, ack: true, q: 0x42, ts: badTimestamp });
+				await waitFor(
+					async () =>
+						(await harness.states.getStateAsync(`${base}.evaluation.status`))?.val === "unavailable",
+					"bad-quality evaluation unavailable",
+				);
+				assert.equal((await harness.states.getStateAsync(`${base}.analysis.sampleCount`)).val, 20);
+				assert.equal((await harness.states.getStateAsync(`${base}.analysis.detected`)).val, false);
+				assert.equal((await harness.states.getStateAsync(`${base}.analysis.actual`)).val, null);
+				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: badTimestamp + 1 });
+				await waitFor(
+					async () => (await harness.states.getStateAsync(`${base}.analysis.detected`))?.val === true,
+					"valid anomaly after quality recovery",
+				);
+				await harness.states.setStateAsync(sourceId, { val: null, ack: true, ts: badTimestamp + 2 });
+				await waitFor(
+					async () =>
+						(await harness.states.getStateAsync(`${base}.evaluation.status`))?.val === "unavailable",
+					"null measurement unavailable",
+				);
+				assert.equal((await harness.states.getStateAsync(`${base}.analysis.sampleCount`)).val, 20);
+				assert.equal((await harness.states.getStateAsync(`${base}.analysis.detected`)).val, false);
+				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: badTimestamp + 3 });
+				await waitFor(
+					async () => (await harness.states.getStateAsync(`${base}.analysis.detected`))?.val === true,
+					"valid anomaly after null recovery",
+				);
 				savedSourceState = await harness.states.getStateAsync(sourceId);
 				await harness.stopAdapter();
 				const models = await harness.states.getStateAsync("anomaly-detection.0.models");
