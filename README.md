@@ -369,6 +369,7 @@ If you find this adapter useful, you can support its development with a donation
 
 - (Voodoo2man) Updated and hardened adapter and Admin dependencies, corrected source and context evaluation, and improved model integrity and monitoring.
 - (Voodoo2man) Added system-health reporting for persistently unavailable configured sources.
+- (Voodoo2man) Stabilized integration checks for asynchronously published evaluation states.
 
 ### 0.5.1 (2026-10-26)
 

@@ -12,6 +12,29 @@ async function waitFor(check, description) {
 	throw new Error(`Timed out waiting for ${description}`);
 }
 
+// Derived states are published concurrently. Wait for the values from the same observation,
+// rather than assuming that publishing evaluation.status commits all related states.
+async function waitForTrainedEvaluation(harness, base, timestamp, status, actual, detected, description) {
+	const expected = {
+		"evaluation.lastEvaluated": new Date(timestamp).toISOString(),
+		"evaluation.status": status,
+		"evaluation.currentValue": actual,
+		"analysis.actual": actual,
+		"analysis.detected": detected,
+		"anomaly.active": detected,
+		"analysis.sampleCount": 20,
+	};
+	await waitFor(async () => {
+		const states = await Promise.all(
+			Object.entries(expected).map(async ([id, value]) => {
+				const state = await harness.states.getStateAsync(`${base}.${id}`);
+				return state?.ack === true && state.val === value;
+			}),
+		);
+		return states.every(Boolean);
+	}, description);
+}
+
 function requestTab(harness) {
 	return new Promise((resolve, reject) => {
 		const timeout = setTimeout(() => reject(new Error("Admin tab request timed out")), 5_000);
@@ -249,14 +272,16 @@ tests.integration(path.join(__dirname, ".."), {
 					10,
 					"Pending commands must not replace measured values",
 				);
-				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: Date.now() });
-				await waitFor(
-					async () => (await harness.states.getStateAsync(`${base}.analysis.actual`))?.val === 50,
+				const outlierTimestamp = Date.now();
+				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: outlierTimestamp });
+				await waitForTrainedEvaluation(
+					harness,
+					base,
+					outlierTimestamp,
+					"anomaly",
+					50,
+					true,
 					"outlier evaluation",
-				);
-				await waitFor(
-					async () => (await harness.states.getStateAsync(`${base}.analysis.detected`))?.val === true,
-					"anomaly activation",
 				);
 				const [outlier] = await requestTab(harness);
 				assert.equal(
@@ -268,32 +293,45 @@ tests.integration(path.join(__dirname, ".."), {
 				assert.equal(outlier.evaluation.score, 100);
 				assert.equal((await harness.states.getStateAsync(`${base}.analysis.actual`)).ack, true);
 				// Confirmed but bad-quality substitutes must clear an active alert without entering either baseline.
-				const badTimestamp = Date.now() + 1;
+				const badTimestamp = Math.max(Date.now(), outlierTimestamp) + 1;
 				await harness.states.setStateAsync(sourceId, { val: 12345, ack: true, q: 0x42, ts: badTimestamp });
-				await waitFor(
-					async () =>
-						(await harness.states.getStateAsync(`${base}.evaluation.status`))?.val === "unavailable",
+				await waitForTrainedEvaluation(
+					harness,
+					base,
+					badTimestamp,
+					"unavailable",
+					null,
+					false,
 					"bad-quality evaluation unavailable",
 				);
-				assert.equal((await harness.states.getStateAsync(`${base}.analysis.sampleCount`)).val, 20);
-				assert.equal((await harness.states.getStateAsync(`${base}.analysis.detected`)).val, false);
-				assert.equal((await harness.states.getStateAsync(`${base}.analysis.actual`)).val, null);
 				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: badTimestamp + 1 });
-				await waitFor(
-					async () => (await harness.states.getStateAsync(`${base}.analysis.detected`))?.val === true,
+				await waitForTrainedEvaluation(
+					harness,
+					base,
+					badTimestamp + 1,
+					"anomaly",
+					50,
+					true,
 					"valid anomaly after quality recovery",
 				);
 				await harness.states.setStateAsync(sourceId, { val: null, ack: true, ts: badTimestamp + 2 });
-				await waitFor(
-					async () =>
-						(await harness.states.getStateAsync(`${base}.evaluation.status`))?.val === "unavailable",
+				await waitForTrainedEvaluation(
+					harness,
+					base,
+					badTimestamp + 2,
+					"unavailable",
+					null,
+					false,
 					"null measurement unavailable",
 				);
-				assert.equal((await harness.states.getStateAsync(`${base}.analysis.sampleCount`)).val, 20);
-				assert.equal((await harness.states.getStateAsync(`${base}.analysis.detected`)).val, false);
 				await harness.states.setStateAsync(sourceId, { val: 50, ack: true, ts: badTimestamp + 3 });
-				await waitFor(
-					async () => (await harness.states.getStateAsync(`${base}.analysis.detected`))?.val === true,
+				await waitForTrainedEvaluation(
+					harness,
+					base,
+					badTimestamp + 3,
+					"anomaly",
+					50,
+					true,
 					"valid anomaly after null recovery",
 				);
 				savedSourceState = await harness.states.getStateAsync(sourceId);
