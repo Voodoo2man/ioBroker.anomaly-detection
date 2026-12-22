@@ -38,15 +38,15 @@
     "@alcalzone/release-script-plugin-iobroker": "^5.2.0",
     "@alcalzone/release-script-plugin-license": "^5.2.2",
     "@alcalzone/release-script-plugin-manual-review": "^5.2.0",
-    "@iobroker/adapter-dev": "^1.5.0",
-    "@iobroker/dev-server": "^0.8.0",
+    "@iobroker/adapter-dev": "^2.0.0",
+    "@iobroker/dev-server": "^0.9.2",
     "@iobroker/eslint-config": "^2.3.4",
-    "@iobroker/testing": "^6.3.4",
+    "@iobroker/testing": "^6.3.6",
     "@tsconfig/node24": "^24.0.6",
     "@types/iobroker": "npm:@iobroker/types@^7.2.2",
     "@types/node": "^24.19.4",
     "nyc": "^18.0.0",
-    "rimraf": "^6.1.4",
+    "rimraf": "^6.1.6",
     "source-map-support": "^0.5.21",
     "ts-node": "^10.9.2",
     "typescript": "~6.0.3"
@@ -58,7 +58,8 @@
     "build/",
     "www/",
     "io-package.json",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG_OLD.md"
   ],
   "scripts": {
     "prebuild": "rimraf build",
@@ -106,5 +107,41 @@
   "bugs": {
     "url": "https://github.com/Voodoo2man/ioBroker.anomaly-detection/issues"
   },
-  "readmeFilename": "README.md"
+  "readmeFilename": "README.md",
+  "overrides": {
+    "dom-compare-temp": {
+      "xmldom": "npm:@xmldom/xmldom@0.9.12"
+    },
+    "jsdom": {
+      "tough-cookie": "5.1.2",
+      "request": "npm:@cypress/request@4.0.1"
+    },
+    "bs-html-injector": {
+      "request": "npm:@cypress/request@4.0.1"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.22"
+    },
+    "mocha@12.0.3": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.22"
+    },
+    "nyc": {
+      "glob": "14.0.7"
+    },
+    "test-exclude": {
+      "glob": "14.0.7",
+      "minimatch": "11.0.22"
+    },
+    "nodemon": {
+      "minimatch": "11.0.22"
+    },
+    "rimraf": {
+      ".": "$rimraf",
+      "glob": "15.0.9"
+    },
+    "glob@14.0.7": {
+      "minimatch": "11.0.22"
+    }
+  }
 }

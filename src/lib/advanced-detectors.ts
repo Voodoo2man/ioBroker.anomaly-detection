@@ -49,7 +49,8 @@ export class AdvancedDetectors {
 	/** Number of consecutive observations supporting the candidate. */
 	private candidateCount: number;
 
-	/** Creates an advanced detector state from optional persisted data.
+	/**
+	 * Creates an advanced detector state from optional persisted data.
 	 *
 	 * @param change Persisted change-point state.
 	 * @param trend Persisted trend state.
@@ -61,7 +62,8 @@ export class AdvancedDetectors {
 		this.candidateCount = Number.isInteger(change?.candidateCount) ? Math.max(0, change!.candidateCount) : 0;
 	}
 
-	/** Evaluates one residual and updates the detector windows.
+	/**
+	 * Evaluates one residual and updates the detector windows.
 	 *
 	 * @param residual Current residual value.
 	 * @param timestamp Observation timestamp in milliseconds.

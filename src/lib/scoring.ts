@@ -1,17 +1,26 @@
 import { clamp } from "./model/statistics";
 import type { DetectorResult } from "./detectors";
 
+/** Public diagnostic details for one detector selected by the scoring algorithm. */
 export interface DetectorDiagnostic {
+	/** Stable detector identifier. */
 	name: DetectorResult["name"];
+	/** Detector score in the normalized anomaly range. */
 	score: number;
+	/** Machine-readable explanation for the detector score. */
 	reasonCode: DetectorResult["reasonCode"];
 }
 
+/** Combined anomaly score, explanation and contributing detector diagnostics. */
 export interface ScoringResult {
+	/** Final normalized score including agreement between detectors. */
 	score: number;
+	/** Human-readable explanation of the combined outcome. */
 	reason: string;
+	/** Machine-readable outcome or primary detector reason. */
 	reasonCode:
 		"normal" | "insufficient_training_data" | "multiple_detectors" | NonNullable<DetectorResult["reasonCode"]>;
+	/** Details of contributing detectors. */
 	detectors: DetectorDiagnostic[];
 }
 
@@ -25,6 +34,11 @@ const WEIGHTS: Record<DetectorResult["name"], number> = {
 };
 const BEHAVIOR_DETECTORS = new Set<DetectorResult["name"]>(["value", "context", "changePoint", "trend"]);
 
+/**
+ * Combines detector scores without double-counting correlated behavior detectors.
+ *
+ * @param results Individual detector results available for the observation.
+ */
 export function scoreDetectors(results: readonly DetectorResult[]): ScoringResult {
 	if (results.length === 0) {
 		return {

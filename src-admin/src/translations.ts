@@ -1,6 +1,9 @@
 /** Localized dashboard text for all ioBroker languages supported by this adapter. */
 export const localizedTranslations: Record<string, Record<string, string>> = {
 	ru: {
+		"reason.monitoring_paused":
+			"Мониторинг приостановлен после обучения на исторических данных. Включите автоматический мониторинг в настройках и перезапустите адаптер.",
+		"reason.source_value_unavailable": "Текущее значение источника недоступно.",
 		"reason.normal": "Значение ведет себя так, как ожидалось.",
 		"reason.insufficient_training_data": "Я все еще собираю данные, прежде чем надежно оценить это состояние.",
 		"reason.unexpected_value": "Текущее значение выходит за рамки обычного диапазон.",
@@ -181,6 +184,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s час",
 	},
 	pt: {
+		"reason.monitoring_paused":
+			"A monitorização está em pausa após o treino com dados históricos. Ative a monitorização automática nas definições e reinicie o adaptador.",
+		"reason.source_value_unavailable": "O valor atual da origem não está disponível.",
 		"reason.normal": "O valor se comporta conforme o esperado.",
 		"reason.insufficient_training_data":
 			"Ainda estou coletando dados antes de avaliar esse estado de forma confiável.",
@@ -360,6 +366,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s hora",
 	},
 	nl: {
+		"reason.monitoring_paused":
+			"De bewaking is gepauzeerd na het trainen met historische gegevens. Schakel automatische bewaking in de instellingen in en herstart de adapter.",
+		"reason.source_value_unavailable": "De huidige bronwaarde is niet beschikbaar.",
 		"reason.normal": "De waarde gedraagt zich zoals verwacht.",
 		"reason.insufficient_training_data":
 			"Ik ben nog steeds gegevens aan het verzamelen voordat ik deze status betrouwbaar kan beoordelen.",
@@ -539,6 +548,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s uur",
 	},
 	fr: {
+		"reason.monitoring_paused":
+			"La surveillance est suspendue après l’entraînement sur les données historiques. Activez la surveillance automatique dans les paramètres et redémarrez l’adaptateur.",
+		"reason.source_value_unavailable": "La valeur actuelle de la source est indisponible.",
 		"reason.normal": "La valeur se comporte comme prévu.",
 		"reason.insufficient_training_data":
 			"Je suis toujours en train de collecter des données avant d'évaluer cet état de manière fiable.",
@@ -718,6 +730,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s heure",
 	},
 	it: {
+		"reason.monitoring_paused":
+			"Il monitoraggio è in pausa dopo l’addestramento con i dati storici. Attiva il monitoraggio automatico nelle impostazioni e riavvia l’adattatore.",
+		"reason.source_value_unavailable": "Il valore attuale della sorgente non è disponibile.",
 		"reason.normal": "Il valore si comporta come previsto.",
 		"reason.insufficient_training_data":
 			"Sto ancora raccogliendo dati prima di valutare questo stato in modo affidabile.",
@@ -897,6 +912,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s ora",
 	},
 	es: {
+		"reason.monitoring_paused":
+			"La supervisión está en pausa tras el entrenamiento con datos históricos. Activa la supervisión automática en la configuración y reinicia el adaptador.",
+		"reason.source_value_unavailable": "El valor actual de la fuente no está disponible.",
 		"reason.normal": "El valor se comporta como se esperaba.",
 		"reason.insufficient_training_data":
 			"Aún estoy recopilando datos antes de calificar este estado de manera confiable.",
@@ -1076,6 +1094,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s horas",
 	},
 	pl: {
+		"reason.monitoring_paused":
+			"Monitorowanie zostało wstrzymane po treningu na danych historycznych. Włącz automatyczne monitorowanie w ustawieniach i uruchom ponownie adapter.",
+		"reason.source_value_unavailable": "Bieżąca wartość źródła jest niedostępna.",
 		"reason.normal": "Wartość zachowuje się zgodnie z oczekiwaniami.",
 		"reason.insufficient_training_data": "Nadal zbieram dane, zanim wiarygodnie ocenię ten stan.",
 		"reason.unexpected_value": "Aktualna wartość jest odbiegająca od zwykłej zakresie.",
@@ -1254,6 +1275,9 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s godzina",
 	},
 	uk: {
+		"reason.monitoring_paused":
+			"Моніторинг призупинено після навчання на історичних даних. Увімкніть автоматичний моніторинг у налаштуваннях і перезапустіть адаптер.",
+		"reason.source_value_unavailable": "Поточне значення джерела недоступне.",
 		"reason.normal": "Значення поводиться належним чином.",
 		"reason.insufficient_training_data": "Я все ще збираю дані, перш ніж надійно оцінити цей стан.",
 		"reason.unexpected_value": "Поточне значення виходить за межі звичайного діапазону.",
@@ -1432,6 +1456,8 @@ export const localizedTranslations: Record<string, Record<string, string>> = {
 		hourSingular: "%s година",
 	},
 	"zh-cn": {
+		"reason.monitoring_paused": "使用历史数据训练后，监测已暂停。请在设置中启用自动监测并重新启动适配器。",
+		"reason.source_value_unavailable": "当前源状态值不可用。",
 		"reason.normal": "该值的行为符合预期。",
 		"reason.insufficient_training_data": "在可靠地评估此状态之前，我仍在收集数据。",
 		"reason.unexpected_value": "当前值超出了通常值范围。",

@@ -679,7 +679,11 @@ const names = {
 	],
 } satisfies Record<string, readonly string[]>;
 
-/** Returns the ioBroker-translated common.name value for a generated object. */
+/**
+ * Returns the ioBroker-translated common.name value for a generated object.
+ *
+ * @param name Translation catalog key for the generated object.
+ */
 export function objectName(name: keyof typeof names): ioBroker.StringOrTranslated {
 	const translations = names[name];
 	return Object.fromEntries(

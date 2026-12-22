@@ -196,6 +196,9 @@ type Props = {
 
 const translations: Record<string, Record<string, string>> = {
 	en: {
+		"reason.monitoring_paused":
+			"Monitoring is paused after historical training. Enable automatic monitoring in settings and restart the adapter.",
+		"reason.source_value_unavailable": "The current source value is unavailable.",
 		"reason.normal": "The value behaves as expected.",
 		"reason.insufficient_training_data": "I am still collecting data before rating this state reliably.",
 		"reason.unexpected_value": "The current value is outside the usual range.",
@@ -374,6 +377,9 @@ const translations: Record<string, Record<string, string>> = {
 		hourSingular: "%s hour",
 	},
 	de: {
+		"reason.monitoring_paused":
+			"Die Überwachung ist nach dem Historienimport pausiert. Aktiviere die automatische Überwachung in den Einstellungen und starte den Adapter neu.",
+		"reason.source_value_unavailable": "Der aktuelle Quellwert ist nicht verfügbar.",
 		"reason.normal": "Der Wert verhält sich wie erwartet.",
 		"reason.insufficient_training_data":
 			"Ich sammle noch Daten, bevor ich diesen Datenpunkt zuverlässig bewerten kann.",

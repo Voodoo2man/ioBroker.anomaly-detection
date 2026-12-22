@@ -166,8 +166,8 @@ export interface PredictiveComparison {
 /**
  * Returns the mean absolute error for aligned forecast and actual values.
  *
- * @param actual
- * @param predicted
+ * @param actual Actual observations aligned with the forecast values.
+ * @param predicted Predicted observations aligned with the actual values.
  */
 export function meanAbsoluteError(actual: readonly number[], predicted: readonly number[]): number {
 	if (actual.length === 0 || actual.length !== predicted.length) {
@@ -528,6 +528,10 @@ export interface PredictiveResult {
  *
  */
 export interface PredictiveModelData {
+	/** Configured source owning this snapshot; missing in legacy snapshots. */
+	configuredSourceId?: string;
+	/** True if the legacy snapshot cannot safely be associated with a configured source. */
+	identityUnassigned?: boolean;
 	/**
 	 *
 	 */
@@ -706,7 +710,9 @@ export interface PredictiveModelData {
 	 *
 	 */
 	historySpanMinutes?: number;
+	/** Most recent observed live value retained for restart continuity. */
 	lastObservedValue?: number;
+	/** Timestamp of the most recent observed live value. */
 	lastObservedTimestamp?: number;
 }
 
@@ -721,7 +727,7 @@ const MAX_CONTIGUOUS_GAP_INTERVALS = 6;
 
 /**
  *
- * @param settings
+ * @param settings Optional settings to normalize with defaults and limits.
  */
 export function normalizePredictiveSettings(settings?: PredictiveSettings): Required<PredictiveSettings> {
 	const seasonalPeriodMinutes = Math.max(0, settings?.seasonalPeriodMinutes ?? 1440);
@@ -739,8 +745,8 @@ export function normalizePredictiveSettings(settings?: PredictiveSettings): Requ
 /**
  * Determines a bounded history window for predictive training.
  *
- * @param settings
- * @param configuredDays
+ * @param settings Predictive settings determining the horizon and seasonality needs.
+ * @param configuredDays Requested historical training span in days.
  */
 export function predictiveHistorySpanMinutes(settings: PredictiveSettings | undefined, configuredDays = 30): number {
 	const normalized = normalizePredictiveSettings(settings);
@@ -800,7 +806,7 @@ export class PredictiveTrainingQueue {
 	/**
 	 * Enqueue one predictive task.
 	 *
-	 * @param task
+	 * @param task Training work to run after previously submitted tasks.
 	 */
 	public enqueue(task: () => Promise<void> | void): Promise<void> {
 		const run = this.tail.then(() => task());
@@ -831,8 +837,8 @@ export class PredictiveModel {
 
 	/**
 	 *
-	 * @param settings
-	 * @param data
+	 * @param settings Normalized predictive settings defining compatible training and forecasting.
+	 * @param data Optional serialized model and training basis to validate and restore.
 	 */
 	public constructor(
 		private readonly settings: Required<PredictiveSettings>,
@@ -876,9 +882,9 @@ export class PredictiveModel {
 
 	/**
 	 *
-	 * @param value
-	 * @param timestamp
-	 * @param sampleSource
+	 * @param value Numeric sample to add to the training buffer.
+	 * @param timestamp Sample timestamp in milliseconds.
+	 * @param sampleSource Whether the sample originated from live updates or history import.
 	 */
 	public add(value: number, timestamp: number, sampleSource: "live" | "history" = "live"): void {
 		if (!Number.isFinite(value) || !Number.isFinite(timestamp)) {
@@ -910,8 +916,8 @@ export class PredictiveModel {
 
 	/**
 	 *
-	 * @param now
-	 * @param trainingSource
+	 * @param now Reference timestamp for the training run.
+	 * @param trainingSource Origin of the observations eligible for this training run.
 	 */
 	public train(now = Date.now(), trainingSource: PredictiveTrainingSource = "live"): PredictiveResult {
 		if (!this.settings.enabled) {
@@ -1139,7 +1145,7 @@ export class PredictiveModel {
 
 	/**
 	 *
-	 * @param now
+	 * @param now Reference timestamp at which the forecast is generated.
 	 */
 	public forecast(now = Date.now()): PredictiveResult {
 		if (!this.settings.enabled) {
@@ -1218,10 +1224,12 @@ export class PredictiveModel {
 		return !!this.data && !this.trainingBasisRestored;
 	}
 
+	/** Whether the persisted training basis was accepted. */
 	public get trainingBasisRestoreStatus(): "accepted" | "rejected" {
 		return this.trainingBasisRestored ? "accepted" : "rejected";
 	}
 
+	/** Reason for accepting or rejecting the persisted training basis. */
 	public get trainingBasisRestoreReason(): TrainingBasisRestoreReason {
 		return this.trainingBasisRestoreReasonValue;
 	}
@@ -1974,11 +1982,11 @@ function buildDiagnostics(input: {
 
 /**
  *
- * @param input
- * @param input.mae
- * @param input.scale
- * @param input.evidenceSamples
- * @param input.scaleSource
+ * @param input Quality metrics and evidence from the predictive backtest.
+ * @param input.mae Mean absolute forecast error, if available.
+ * @param input.scale Robust reference scale used to interpret the absolute error.
+ * @param input.evidenceSamples Number of observations supporting the error estimate.
+ * @param input.scaleSource Method used to determine the reference scale.
  */
 export function classifyPredictiveQuality(input: {
 	/**

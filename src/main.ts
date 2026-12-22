@@ -36,10 +36,18 @@ import {
 	type PredictiveModelData,
 	type PredictiveResult,
 } from "./lib/predictive";
-import { cleanupStaleSources } from "./lib/source-cleanup";
+import { resolveSourceStorage } from "./lib/source-identity";
+import {
+	contextValue,
+	isMeasuredNumber,
+	missingSourceHealthFindings,
+	OrderedStateInputs,
+	ownRetrainSourceId,
+} from "./lib/runtime-input";
 import {
 	SourceMonitor,
 	evaluateCurrentSourceValue,
+	unavailableObservation,
 	parseStoredModel,
 	type ObservationResult,
 	type SourceModelData,
@@ -146,7 +154,11 @@ class AnomalyDetection extends utils.Adapter {
 	private readonly contextNames = new Map<string, string>();
 	private readonly invalidValueWarnings = new Set<string>();
 	private readonly invalidHistoryConfigurationWarnings = new Set<string>();
-	private readonly contextValues = new Map<string, Map<string, ioBroker.StateValue>>();
+	private readonly contextValues = new Map<string, ioBroker.StateValue>();
+	private readonly contextInputs = new OrderedStateInputs();
+	private readonly sourceInputs = new OrderedStateInputs();
+	private readonly missingSources = new Map<string, number>();
+	private readonly pendingBootstrapEvents = new Map<string, ioBroker.State | null | undefined>();
 	private readonly contextSources = new Map<string, Set<string>>();
 	private readonly contextCategories = new Map<string, Set<string>>();
 	private readonly contextWarnings = new Set<string>();
@@ -190,7 +202,7 @@ class AnomalyDetection extends utils.Adapter {
 		if (this.unloading) {
 			return;
 		}
-		const predictiveStored = parsePredictiveModels((await this.getStateAsync(PREDICTIVE_MODEL_STATE_ID))?.val);
+		let predictiveStored = parsePredictiveModels((await this.getStateAsync(PREDICTIVE_MODEL_STATE_ID))?.val);
 		if (this.unloading) {
 			return;
 		}
@@ -210,7 +222,49 @@ class AnomalyDetection extends utils.Adapter {
 		const configuredSourceIds = new Set(
 			(this.config.sources ?? []).flatMap(source => (source.id?.trim() ? [source.id.trim()] : [])),
 		);
-		stored = await this.cleanupStaleSources(configuredSourceIds, stored);
+		const prefix = `${this.namespace}.sources.`;
+		const devices = await this.getForeignObjectsAsync(`${prefix}*`, "device");
+		if (this.unloading) {
+			return;
+		}
+		const sourceStorage = resolveSourceStorage(
+			configuredSourceIds,
+			Object.entries(devices)
+				.filter(([id]) => id.startsWith(prefix) && !id.slice(prefix.length).includes("."))
+				.map(([id, device]) => ({
+					safeId: id.slice(prefix.length),
+					sourceId: typeof device.native?.sourceId === "string" ? device.native.sourceId : undefined,
+				})),
+			stored,
+			predictiveStored,
+		);
+		const modelChanged = JSON.stringify(sourceStorage.models) !== JSON.stringify(stored);
+		const predictionCheckpointChanged =
+			JSON.stringify(sourceStorage.predictionCheckpoint) !== JSON.stringify(predictiveStored);
+		const predictionChanged =
+			JSON.stringify(sourceStorage.predictive) !== JSON.stringify(sourceStorage.predictionCheckpoint);
+		stored = sourceStorage.models;
+		predictiveStored = sourceStorage.predictive;
+		// Stamp forecast ownership at the original keys while both original snapshots still exist.
+		// Persist the anomaly migration next, then relocate or remove the explicitly marked forecasts.
+		if (predictionCheckpointChanged) {
+			await this.setStateAsync(PREDICTIVE_MODEL_STATE_ID, {
+				val: JSON.stringify(sourceStorage.predictionCheckpoint),
+				ack: true,
+			});
+		}
+		if (modelChanged) {
+			await this.setStateAsync(MODEL_STATE_ID, { val: JSON.stringify(stored), ack: true });
+		}
+		if (predictionChanged) {
+			await this.setStateAsync(PREDICTIVE_MODEL_STATE_ID, { val: JSON.stringify(predictiveStored), ack: true });
+		}
+		for (const safeId of sourceStorage.staleDeviceIds) {
+			if (this.unloading) {
+				return;
+			}
+			await this.delObjectAsync(`sources.${safeId}`, { recursive: true });
+		}
 		if (this.unloading) {
 			return;
 		}
@@ -238,11 +292,12 @@ class AnomalyDetection extends utils.Adapter {
 			}
 			if (!object) {
 				this.log.warn(`Configured source state does not exist yet: ${id}`);
+				this.missingSources.set(id, Date.now());
 			} else if (object.type !== "state" || object.common.type !== "number") {
 				this.log.warn(`Configured source is not a numerical state: ${id}`);
 				continue;
 			}
-			const safeId = this.createSourceId(id);
+			const safeId = sourceStorage.ids.get(id)!;
 			const predictive = predictiveSettingsFor(source);
 			if (predictive && source.predictive !== predictive) {
 				source.predictive = predictive;
@@ -318,7 +373,10 @@ class AnomalyDetection extends utils.Adapter {
 			if (this.unloading) {
 				return;
 			}
-			this.subscribeForeignStates(id);
+			await this.subscribeForeignStatesAsync(id);
+			if (this.unloading) {
+				return;
+			}
 			const predictiveModel = this.predictiveModels.get(safeId);
 			const anomalyBootstrap = this.shouldBootstrap(source, monitor);
 			const predictiveBootstrap = this.shouldBootstrapPredictive(source, predictiveModel);
@@ -372,7 +430,10 @@ class AnomalyDetection extends utils.Adapter {
 				});
 			}
 		}
-		this.subscribeStates("sources.*.retrain");
+		await this.subscribeStatesAsync("sources.*.retrain");
+		if (this.unloading) {
+			return;
+		}
 		await this.runWithConcurrency(bootstrapTasks, HISTORY_CONCURRENCY);
 		// Evaluate the current value once after startup. A state may not emit a
 		// change event after a restart, but the dashboard must still receive the
@@ -381,15 +442,17 @@ class AnomalyDetection extends utils.Adapter {
 			if (this.unloading) {
 				return;
 			}
+			// Events before the read are covered by the current-state snapshot. A newer event
+			// delivered during the read updates the revision and makes that snapshot stale.
+			this.pendingBootstrapEvents.delete(sourceId);
+			const revision = this.sourceInputs.revision(sourceId);
 			const state = await this.getForeignStateAsync(sourceId);
 			if (this.unloading) {
 				return;
 			}
-			if (state) {
-				const monitor = this.monitors.get(sourceId);
-				if (monitor) {
-					await this.processState(sourceId, safeId, monitor, state);
-				}
+			const monitor = this.monitors.get(sourceId);
+			if (monitor) {
+				await this.processState(sourceId, safeId, monitor, state, revision);
 			}
 		}
 		this.log.info(`Monitoring ${this.monitors.size} numerical state${this.monitors.size === 1 ? "" : "s"}`);
@@ -397,19 +460,15 @@ class AnomalyDetection extends utils.Adapter {
 	}
 
 	private onStateChange(id: string, state: ioBroker.State | null | undefined): void {
-		if (!state || this.unloading) {
+		if (this.unloading) {
 			return;
 		}
-		// Foreign states are authoritative only after their owning adapter has
-		// acknowledged the write. Keep unacknowledged retrain commands below.
-		if (state.ack === true) {
-			for (const sourceId of this.contextSources.get(id) ?? []) {
-				this.contextValues.get(sourceId)?.set(id, state.val);
-			}
+		if (this.contextSources.has(id)) {
+			this.updateContext(id, state);
 		}
-		const retrainMatch = id.match(/sources\.([^.]+)\.retrain$/);
-		if (retrainMatch && state.ack === false && state.val === true) {
-			const safeId = retrainMatch[1];
+		const retrainId = ownRetrainSourceId(this.namespace, id);
+		if (retrainId && state?.ack === false && state.val === true) {
+			const safeId = retrainId;
 			const sourceId = [...this.sourceIds].find(([, value]) => value === safeId)?.[0];
 			const source = this.sources.get(safeId);
 			const monitor = sourceId ? this.monitors.get(sourceId) : undefined;
@@ -420,15 +479,47 @@ class AnomalyDetection extends utils.Adapter {
 		}
 		const monitor = this.monitors.get(id);
 		const safeId = this.sourceIds.get(id);
-		if (monitor && safeId) {
-			if (state.ack !== true) {
-				return;
-			}
-			if (this.bootstrappingSources.has(id)) {
-				return;
-			}
-			this.trackAdapterWork(this.processState(id, safeId, monitor, state), "State-change processing");
+		if (!monitor || !safeId || (state && state.ack !== true)) {
+			return;
 		}
+		if (this.bootstrappingSources.has(id)) {
+			const previous = this.pendingBootstrapEvents.get(id);
+			if (!state || !previous || state.ts >= previous.ts) {
+				this.pendingBootstrapEvents.set(id, state ?? null);
+			}
+			return;
+		}
+		this.trackAdapterWork(this.processState(id, safeId, monitor, state), "State-change processing");
+	}
+
+	private updateContext(id: string, state: ioBroker.State | null | undefined, revision?: number): void {
+		if (!this.contextInputs.accept(id, state, revision)) {
+			return;
+		}
+		const value = contextValue(id, state);
+		if (value === undefined) {
+			this.contextValues.delete(id);
+		} else {
+			this.contextValues.set(id, value);
+		}
+	}
+
+	private updateMissingSource(id: string, state: ioBroker.State | null | undefined): void {
+		if (state) {
+			this.missingSources.delete(id);
+		} else if (!this.missingSources.has(id)) {
+			this.missingSources.set(id, Date.now());
+		}
+	}
+
+	private monitoringEnabled(safeId: string, monitor: SourceMonitor): boolean {
+		const source = this.sources.get(safeId);
+		return (
+			!source ||
+			source.initialTraining !== "history" ||
+			source.autoStartMonitoringAfterImport !== false ||
+			!monitor.bootstrapMatches(this.bootstrapConfigKey(source))
+		);
 	}
 
 	private trackAdapterWork(task: Promise<void>, description: string): void {
@@ -444,7 +535,14 @@ class AnomalyDetection extends utils.Adapter {
 		if (this.unloading || !message.callback) {
 			return;
 		}
-		if (message.command === "getHistoryProviders") {
+		if (message.command === "getHealth") {
+			this.sendTo(
+				message.from,
+				message.command,
+				missingSourceHealthFindings(this.missingSources, this.sourceIds, this.namespace, Date.now()),
+				message.callback,
+			);
+		} else if (message.command === "getHistoryProviders") {
 			this.trackAdapterWork(this.replyWithHistoryProviders(message), "History-provider request");
 		} else if (message.command === "tab") {
 			void this.replyWithAnomalyTab(message);
@@ -604,15 +702,43 @@ class AnomalyDetection extends utils.Adapter {
 		id: string,
 		safeId: string,
 		monitor: SourceMonitor,
-		state: ioBroker.State,
+		state: ioBroker.State | null | undefined,
+		snapshotRevision?: number,
 	): Promise<void> {
-		if (this.unloading || state.ack !== true) {
+		if (this.unloading || (state?.ack === false && snapshotRevision === undefined)) {
+			return;
+		}
+		// An initial pending write is unavailable, but runtime pending commands leave the last measured evaluation intact.
+		const authoritative = state?.ack === false ? null : state;
+		if (!this.sourceInputs.accept(id, authoritative, snapshotRevision, state == null)) {
 			return;
 		}
 		try {
-			const sourceTimestamp = typeof state.ts === "number" && Number.isFinite(state.ts) ? state.ts : undefined;
+			const sourceTimestamp =
+				typeof authoritative?.ts === "number" && Number.isFinite(authoritative.ts)
+					? authoritative.ts
+					: undefined;
 			const timestamp = sourceTimestamp ?? Date.now();
-			if (monitor.isStaleTimestamp(timestamp)) {
+			this.updateMissingSource(id, state);
+			const stale = monitor.isStaleTimestamp(timestamp);
+			if (stale && snapshotRevision === undefined) {
+				return;
+			}
+			if (!isMeasuredNumber(authoritative) || stale) {
+				if (authoritative && !this.invalidValueWarnings.has(id)) {
+					this.invalidValueWarnings.add(id);
+					this.log.warn(`Ignoring invalid or unconfirmed measurement from ${id}`);
+				}
+				monitor.clearActiveAnomaly();
+				this.lastProcessedTimestamps.delete(id);
+				const result = unavailableObservation(
+					monitor.sampleCount,
+					this.sources.get(safeId)?.minimumSamples ?? 30,
+					timestamp,
+				);
+				this.evaluations.set(id, result);
+				this.schedulePersistence();
+				await enqueueSerializedWork(this.resultWriteQueues, safeId, () => this.writeResult(safeId, result));
 				return;
 			}
 			const isNewSample = monitor.isNewTimestamp(timestamp);
@@ -620,28 +746,27 @@ class AnomalyDetection extends utils.Adapter {
 				this.lastProcessedTimestamps,
 				id,
 				sourceTimestamp,
-				() => monitor.observe(state.val, timestamp, this.contextKey(id)),
+				() =>
+					monitor.observe(
+						authoritative.val,
+						timestamp,
+						this.contextKey(id),
+						true,
+						this.monitoringEnabled(safeId, monitor),
+					),
 				MAX_PROCESSED_TIMESTAMP_ENTRIES,
 			);
-			if (observation.duplicate) {
+			if (observation.duplicate || !observation.result) {
 				return;
 			}
 			const result = observation.result;
-			if (!result) {
-				if (!this.invalidValueWarnings.has(id)) {
-					this.invalidValueWarnings.add(id);
-					this.log.warn(`Ignoring invalid non-numerical value from ${id}`);
-				}
-				return;
-			}
 			this.invalidValueWarnings.delete(id);
 			this.evaluations.set(id, result);
 			this.schedulePersistence();
-			const independentTasks = [
+			const outcomes = await settleIndependentTasks([
 				enqueueSerializedWork(this.resultWriteQueues, safeId, () => this.writeResult(safeId, result)),
-				isNewSample ? this.updatePredictive(safeId, state.val, timestamp) : Promise.resolve(),
-			];
-			const outcomes = await settleIndependentTasks(independentTasks);
+				isNewSample ? this.updatePredictive(safeId, authoritative.val, timestamp) : Promise.resolve(),
+			]);
 			for (const outcome of outcomes) {
 				if (outcome.status === "rejected") {
 					this.log.error(`Could not process source state ${id}: ${(outcome.reason as Error).message}`);
@@ -698,20 +823,20 @@ class AnomalyDetection extends utils.Adapter {
 			.slice(0, 3)) {
 			const id = context.id.trim();
 			let sources = this.contextSources.get(id);
-			if (!sources) {
-				sources = new Set();
-				this.contextSources.set(id, sources);
-				this.subscribeForeignStates(id);
+			if (sources) {
+				sources.add(sourceId);
+				continue;
 			}
-			sources.add(sourceId);
+			sources = new Set([sourceId]);
+			this.contextSources.set(id, sources);
+			await this.subscribeForeignStatesAsync(id);
+			if (this.unloading) {
+				return;
+			}
+			const revision = this.contextInputs.revision(id);
 			const state = await this.getForeignStateAsync(id);
-			if (state) {
-				let values = this.contextValues.get(sourceId);
-				if (!values) {
-					values = new Map();
-					this.contextValues.set(sourceId, values);
-				}
-				values.set(id, state.val);
+			if (!this.unloading) {
+				this.updateContext(id, state, revision);
 			}
 		}
 	}
@@ -722,13 +847,12 @@ class AnomalyDetection extends utils.Adapter {
 		if (!source?.enableContext) {
 			return undefined;
 		}
-		const values = this.contextValues.get(sourceId);
 		const parts = (source.contextStates ?? [])
 			.filter(item => item.id?.trim())
 			.slice(0, 3)
 			.map(context => {
 				const contextId = context.id.trim();
-				const value = values?.get(contextId);
+				const value = this.contextValues.get(contextId);
 				if (typeof value === "string" && value.trim() && value.length <= 96) {
 					const categoryKey = `${sourceId}\u0000${contextId}`;
 					let categories = this.contextCategories.get(categoryKey);
@@ -779,40 +903,6 @@ class AnomalyDetection extends utils.Adapter {
 			},
 			native: {},
 		});
-	}
-
-	private async cleanupStaleSources(
-		configuredSourceIds: ReadonlySet<string>,
-		storedModels: ReturnType<typeof parseStoredModel>,
-	): Promise<ReturnType<typeof parseStoredModel>> {
-		try {
-			const result = await cleanupStaleSources(
-				{
-					listGeneratedSourceDevices: async () => {
-						const devices = await this.getForeignObjectsAsync(`${this.namespace}.sources.*`, "device");
-						return Object.entries(devices).map(([id, device]) => ({
-							id,
-							sourceId: typeof device.native?.sourceId === "string" ? device.native.sourceId : undefined,
-						}));
-					},
-					deleteGeneratedSourceTree: relativeId => this.delObjectAsync(relativeId, { recursive: true }),
-				},
-				this.namespace,
-				configuredSourceIds,
-				storedModels,
-				this.createSourceId.bind(this),
-			);
-			if (result.modelsChanged) {
-				await this.setStateAsync(MODEL_STATE_ID, { val: JSON.stringify(result.models), ack: true });
-			}
-			for (const sourceId of result.removedSourceIds) {
-				this.log.info(`Removed generated anomaly objects and model for deleted source: ${sourceId}`);
-			}
-			return result.models;
-		} catch (error) {
-			this.log.error(`Could not clean up stale monitored sources: ${(error as Error).message}`);
-			return storedModels;
-		}
 	}
 
 	private async ensureSourceObjects(safeId: string, source: ConfiguredSource, unit?: string): Promise<void> {
@@ -1547,6 +1637,11 @@ class AnomalyDetection extends utils.Adapter {
 		} finally {
 			release();
 			if (!this.unloading) {
+				if (this.pendingBootstrapEvents.has(sourceId)) {
+					const event = this.pendingBootstrapEvents.get(sourceId);
+					this.pendingBootstrapEvents.delete(sourceId);
+					await this.processState(sourceId, safeId, monitor, event);
+				}
 				await this.setStateChangedAsync(`sources.${safeId}.retrain`, { val: false, ack: true });
 			}
 		}
@@ -1560,11 +1655,26 @@ class AnomalyDetection extends utils.Adapter {
 		if (this.unloading) {
 			return;
 		}
+		// Older events are represented in this snapshot; events arriving while it is read are
+		// processed by retrainSource after the exclusive bootstrap lock is released.
+		this.pendingBootstrapEvents.delete(sourceId);
 		const state = await this.getForeignStateAsync(sourceId);
 		if (this.unloading) {
 			return;
 		}
-		const acknowledgedState = state?.ack === true ? state : undefined;
+		const accepted = this.sourceInputs.accept(
+			sourceId,
+			state?.ack === false ? null : state,
+			undefined,
+			state == null,
+		);
+		const acknowledgedState = accepted && isMeasuredNumber(state) ? state : undefined;
+		if (accepted) {
+			this.updateMissingSource(sourceId, state);
+		}
+		if (!acknowledgedState) {
+			monitor.clearActiveAnomaly();
+		}
 		const sourceTimestamp =
 			typeof acknowledgedState?.ts === "number" && Number.isFinite(acknowledgedState.ts)
 				? acknowledgedState.ts
@@ -1576,6 +1686,7 @@ class AnomalyDetection extends utils.Adapter {
 			this.contextKey(sourceId),
 			this.sources.get(safeId)?.minimumSamples ?? 30,
 			Date.now(),
+			this.monitoringEnabled(safeId, monitor),
 		);
 		this.evaluations.set(sourceId, evaluation);
 		await enqueueSerializedWork(this.resultWriteQueues, safeId, () => this.writeResult(safeId, evaluation));
@@ -1713,7 +1824,12 @@ class AnomalyDetection extends utils.Adapter {
 						{ ...monitor.toJSON(), configuredSourceId: sourceId },
 					]),
 				);
-				const models = mergeStartupModels<SourceModelData>(this.restoredModels, current, this.startupComplete);
+				const retained = this.startupComplete
+					? Object.fromEntries(
+							Object.entries(this.restoredModels).filter(([key]) => !Object.hasOwn(current, key)),
+						)
+					: this.restoredModels;
+				const models = mergeStartupModels<SourceModelData>(retained, current, false);
 				await this.setStateAsync(MODEL_STATE_ID, { val: JSON.stringify(models), ack: true });
 			} catch (error) {
 				this.log.error(`Could not persist anomaly models: ${(error as Error).message}`);
@@ -1730,27 +1846,24 @@ class AnomalyDetection extends utils.Adapter {
 				const current = Object.fromEntries(
 					[...this.predictiveModels].flatMap(([safeId, model]) => {
 						const data = model.toPersistenceJSON();
-						return data ? [[safeId, data]] : [];
+						return data
+							? [[safeId, { ...data, configuredSourceId: this.sources.get(safeId)?.id?.trim() }]]
+							: [];
 					}),
 				);
-				const models = mergeStartupModels(this.restoredPredictiveModels, current, this.startupComplete);
+				const retained = this.startupComplete
+					? Object.fromEntries(
+							Object.entries(this.restoredPredictiveModels).filter(
+								([key]) => !this.predictiveModels.has(key),
+							),
+						)
+					: this.restoredPredictiveModels;
+				const models = mergeStartupModels<PredictiveModelData>(retained, current, false);
 				await this.setStateAsync(PREDICTIVE_MODEL_STATE_ID, { val: JSON.stringify(models), ack: true });
 			} catch (error) {
 				this.log.warn(`Could not persist predictive models: ${(error as Error).message}`);
 			}
 		});
-	}
-
-	private createSourceId(sourceId: string): string {
-		const normalized =
-			sourceId
-				.replace(/[^A-Za-z0-9_-]+/g, "_")
-				.replace(/^_+|_+$/g, "")
-				.slice(0, 48) || "source";
-		const hash = [...sourceId]
-			.reduce((value, character) => (value * 31 + character.charCodeAt(0)) >>> 0, 0)
-			.toString(36);
-		return `${normalized}_${hash}`;
 	}
 
 	private onUnload(callback: () => void): void {

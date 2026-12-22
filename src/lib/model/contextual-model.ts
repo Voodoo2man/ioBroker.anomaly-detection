@@ -1,12 +1,17 @@
 import { DEFAULT_MAX_SAMPLES } from "./statistics";
 import { TemporalModel, type Baseline, type TemporalModelData } from "./temporal-model";
 
+/** Persisted baseline and usage metadata for one context. */
 export interface ContextualModelEntryData {
+	/** Bounded temporal baselines for this context combination. */
 	model: TemporalModelData;
+	/** Last observed or accessed timestamp used for deterministic eviction. */
 	lastUsed: number;
 }
 
+/** Serialized collection of context-specific baseline models. */
 export interface ContextualModelData {
+	/** Entries keyed by exact normalized context combination. */
 	contexts: Record<string, ContextualModelEntryData>;
 }
 
@@ -14,6 +19,14 @@ export interface ContextualModelData {
 export class ContextualModel {
 	private readonly contexts = new Map<string, { model: TemporalModel; lastUsed: number }>();
 
+	/**
+	 * Restores context models while respecting the configured retention limit.
+	 *
+	 * @param bucketMinutes Size of a time-of-day bucket in minutes.
+	 * @param maxContexts Maximum number of distinct context combinations retained.
+	 * @param maxSamples Maximum retained samples per temporal series.
+	 * @param data Optional serialized model to restore.
+	 */
 	public constructor(
 		private readonly bucketMinutes: number,
 		private readonly maxContexts: number,
@@ -31,6 +44,15 @@ export class ContextualModel {
 		}
 	}
 
+	/**
+	 * Returns a sufficiently trained context baseline and refreshes its last-used timestamp.
+	 *
+	 * @param key Exact normalized context combination.
+	 * @param timestamp Observation timestamp in milliseconds.
+	 * @param minimumSamples Minimum global samples required for this context.
+	 * @param useTimeContext Whether to prefer a time-of-day baseline.
+	 * @param useWeekdayContext Whether to prefer a weekday and time baseline.
+	 */
 	public baseline(
 		key: string | undefined,
 		timestamp: number,
@@ -58,6 +80,15 @@ export class ContextualModel {
 		return key ? (this.contexts.get(key)?.model.sampleCount ?? 0) : 0;
 	}
 
+	/**
+	 * Updates a context baseline, evicting the oldest entry when capacity is reached.
+	 *
+	 * @param key Exact normalized context combination.
+	 * @param value Numeric sample to retain.
+	 * @param timestamp Observation timestamp in milliseconds.
+	 * @param useTimeContext Whether to populate time-of-day buckets.
+	 * @param useWeekdayContext Whether to populate weekday and time buckets.
+	 */
 	public add(
 		key: string | undefined,
 		value: number,
@@ -86,6 +117,7 @@ export class ContextualModel {
 		entry.model.add(value, timestamp, useTimeContext, useWeekdayContext);
 	}
 
+	/** Serializes the retained contexts and their last-used timestamps. */
 	public toJSON(): ContextualModelData {
 		return {
 			contexts: Object.fromEntries(

@@ -39,7 +39,11 @@ export function enqueueSerializedWork<K>(
 	return current;
 }
 
-/** Waits for independent operations without allowing one failure to cancel another. */
+/**
+ * Waits for independent operations without allowing one failure to cancel another.
+ *
+ * @param tasks Independent operations whose outcomes are collected.
+ */
 export async function settleIndependentTasks(tasks: readonly Promise<void>[]): Promise<PromiseSettledResult<void>[]> {
 	return Promise.allSettled(tasks);
 }

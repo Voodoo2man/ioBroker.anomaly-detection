@@ -18,6 +18,14 @@ export interface DetectorResult {
 		| "unusual_trend";
 }
 
+/**
+ * Scores deviation from the learned median using median absolute deviation.
+ *
+ * @param value Current numeric observation.
+ * @param series Retained baseline samples.
+ * @param minimumSamples Minimum evidence required to evaluate.
+ * @param sensitivity Robust deviation used to scale the score.
+ */
 export function detectMadDeviation(
 	value: number,
 	series: SampleSeries,
@@ -43,6 +51,14 @@ export function detectMadDeviation(
 	};
 }
 
+/**
+ * Scores an unusual rate of change against the learned rate distribution.
+ *
+ * @param rate Current calculated rate, if available.
+ * @param series Retained baseline rate samples.
+ * @param minimumSamples Minimum evidence required to evaluate.
+ * @param sensitivity Robust deviation used to scale the score.
+ */
 export function detectRateDeviation(
 	rate: number | undefined,
 	series: SampleSeries,
@@ -63,6 +79,13 @@ export function detectRateDeviation(
 	return { name: "rate", score, reason: "Rate of change is unusually high", reasonCode: "unexpected_rate_change" };
 }
 
+/**
+ * Detects unchanged values whose duration exceeds the configured threshold.
+ *
+ * @param repeatedSince Timestamp when the value last began repeating.
+ * @param timestamp Timestamp of the current observation.
+ * @param stuckDurationMinutes Configured minimum duration for stuck-value detection.
+ */
 export function detectStuck(
 	repeatedSince: number | undefined,
 	timestamp: number,
