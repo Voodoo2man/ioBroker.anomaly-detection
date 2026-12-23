@@ -1,9 +1,22 @@
 {
   "common": {
     "name": "anomaly-detection",
-    "version": "0.5.1",
+    "version": "0.6.0",
     "nogit": true,
     "news": {
+      "0.6.0": {
+        "en": "Updated and hardened adapter and Admin dependencies, corrected source and context evaluation, and improved model integrity and monitoring.\nAdded system-health reporting for persistently unavailable configured sources.\nStabilized integration checks for asynchronously published evaluation states.",
+        "de": "Adapter- und Admin-Abhängigkeiten aktualisiert und abgesichert, die Quellen- und Kontextauswertung korrigiert sowie Modellintegrität und Überwachung verbessert.\nSystemgesundheitsmeldungen für dauerhaft nicht verfügbare konfigurierte Quellen hinzugefügt.\nIntegrationstests für asynchron veröffentlichte Auswertungszustände stabilisiert.",
+        "ru": "Обновлены и усилены зависимости адаптера и интерфейса Admin, исправлена оценка источников и контекста, улучшены целостность моделей и мониторинг.\nДобавлены отчёты о состоянии системы для длительно недоступных настроенных источников.\nСтабилизированы интеграционные проверки асинхронно публикуемых состояний оценки.",
+        "pt": "Dependências de adaptador e administrador atualizadas, avaliação de fonte e contexto e melhor integridade e monitoramento do modelo.\nForam adicionados relatórios de integridade do sistema para fontes indisponíveis.\nA integração estabilizada verifica estados de avaliação publicados de forma assíncrona.",
+        "nl": "Bijgewerkte en verbeterde afhankelijkheid van adapters en beheerders, gecorrigeerde bron- en contextevaluatie en verbeterde modelintegriteit en -monitoring.\nSysteemstatusrapportage toegevoegd voor permanent onbeschikbare geconfigureerde bronnen.\nGestabiliseerde integratiecontroles voor asynchroon gepubliceerde evaluatietoestanden.",
+        "fr": "Adaptateurs et dépendances admin mis à jour et renforcés, évaluation de la source et du contexte corrigée, intégrité et suivi des modèles améliorés.\nAjout d'un rapport sur l'état du système pour les sources configurées indisponibles.\nContrôles d'intégration stabilisés pour les états d'évaluation publiés de façon asynchrone.",
+        "it": "Dipendenze aggiornate e rafforzate da adattatori e admin, corretta fonte e contesto e integrità e monitoraggio migliorati.\nAggiunti report sullo stato del sistema per fonti configurate non disponibili.\nControlli di integrazione stabilizzati per stati di valutazione asincroni.",
+        "es": "Actualizó y reforzó las dependencias del adaptador y el administrador, corrigió la evaluación de la fuente y el contexto y mejoró la integridad y el control del modelo.\nSe han añadido informes del estado del sistema para las fuentes configuradas que no están disponibles.\nLa integración estabilizó los estados de evaluación publicados de forma asíncrona.",
+        "pl": "Zaktualizowane i utwardzone zależności adaptera i administratora, poprawiona ocena źródła i kontekstu oraz poprawiona integralność modelu i monitorowanie.\nDodano raportowanie kondycji systemu dla stale niedostępnych skonfigurowanych źródeł.\nStabilizowane kontrole integracji dla asynchronicznie opublikowanych stanów ewaluacyjnych.",
+        "uk": "Оновлені та посилені залежності адаптера та адміністратора, виправлена оцінка джерела та контексту, а також покращена цілісність та моніторинг моделі.\nДодано звіт про стан системи для постійно недоступних налаштованих джерел.\nСтабілізована перевірка інтеграції на асинхронно опубліковані стани оцінки.",
+        "zh-cn": "更新并加固适配器及管理界面的依赖项，修正数据源和上下文的评估逻辑，改进模型完整性和监控。\n为持续不可用的已配置数据源增加系统健康报告。\n稳定了异步发布评估状态的集成测试。"
+      },
       "0.5.1": {
         "en": "Improved history chart coverage across the selected period while preserving short peaks and dips.",
         "de": "Das Verlaufsdiagramm für den ausgewählten Zeitraum ohne kurze Höhen und Tiefen.",
@@ -81,19 +94,6 @@
         "pl": "Okresowo zapisywać modele anomalii i prognoz; kończyć oczekujące przetwarzanie przed prawidłowym zamknięciem; przetwarzać monitorowane stany obce dopiero po potwierdzeniu; uzupełnić tłumaczenia administracyjne; wymagać Admin 8.0.0 dla API niestandardowych kart",
         "uk": "Періодично зберігати моделі аномалій і прогнозів; завершувати очікувану обробку перед коректним завершенням; обробляти контрольовані зовнішні стани лише після підтвердження; завершити переклади адміністрування; вимагати Admin 8.0.0 для API користувацьких вкладок",
         "zh-cn": "定期保存异常和预测模型；在正常关闭前完成待处理的适配器工作；仅在确认后处理受监控的外部状态；完成管理界面翻译；自定义标签页 API 要求 Admin 8.0.0"
-      },
-      "0.4.1": {
-        "en": "Update repository compatibility and administration metadata",
-        "de": "Repository-Kompatibilität und Administrationsmetadaten aktualisiert",
-        "ru": "Обновлена совместимость с репозиторием и метаданные администрирования",
-        "pt": "Compatibilidade com o repositório e metadados de administração atualizados",
-        "nl": "Repositorycompatibiliteit en beheermetagegevens bijgewerkt",
-        "fr": "Compatibilité avec le dépôt et métadonnées d’administration mises à jour",
-        "it": "Aggiornata la compatibilità del repository e i metadati di amministrazione",
-        "es": "Actualizadas la compatibilidad del repositorio y los metadatos de administración",
-        "pl": "Zaktualizowano zgodność z repozytorium i metadane administracyjne",
-        "uk": "Оновлено сумісність із репозиторієм і метадані адміністрування",
-        "zh-cn": "更新仓库兼容性和管理元数据"
       }
     },
     "titleLang": {

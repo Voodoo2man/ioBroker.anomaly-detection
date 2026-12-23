@@ -365,7 +365,7 @@ If you find this adapter useful, you can support its development with a donation
 </a>
 
 ## Changelog
-### **WORK IN PROGRESS**
+### 0.6.0 (2026-12-23)
 
 - (Voodoo2man) Updated and hardened adapter and Admin dependencies, corrected source and context evaluation, and improved model integrity and monitoring.
 - (Voodoo2man) Added system-health reporting for persistently unavailable configured sources.
@@ -395,10 +395,6 @@ If you find this adapter useful, you can support its development with a donation
 ### 0.4.4 (2026-10-07)
 
 - Complete all common news translations and document the legacy changelog.
-
-### 0.4.3 (2026-10-07)
-
-- Respect the ioBroker system language when selecting the admin-tab language.
 
 [Older changelog entries](CHANGELOG_OLD.md)
 

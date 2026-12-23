@@ -2,6 +2,10 @@
 
 The current release history is maintained in the English and German README files.
 This file is kept for releases managed by the ioBroker release tooling.
+## 0.4.3 (2026-10-07)
+
+- Respect the ioBroker system language when selecting the admin-tab language.
+
 ## 0.4.2 (2026-10-06)
 
 - Persist anomaly and forecast models periodically and finish pending adapter work before graceful shutdown.
