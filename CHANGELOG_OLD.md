@@ -40,11 +40,11 @@ This file is kept for releases managed by the ioBroker release tooling.
 
 ## 0.1.1 (2026-09-07)
 
-- (Voodoo2man) improve configuration UI layout and translations
-- (Voodoo2man) add detector guidance and contextual option visibility
+- (@Voodoo2man) improve configuration UI layout and translations
+- (@Voodoo2man) add detector guidance and contextual option visibility
 
 ## 0.1.0 (2026-09-06)
 
-- (Voodoo2man) add local statistical anomaly detection MVP
-- (Voodoo2man) add optional bounded historical initial training
-- (Voodoo2man) select only enabled history sources per configured state
+- (@Voodoo2man) add local statistical anomaly detection MVP
+- (@Voodoo2man) add optional bounded historical initial training
+- (@Voodoo2man) select only enabled history sources per configured state

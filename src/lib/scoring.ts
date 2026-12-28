@@ -19,7 +19,10 @@ export interface ScoringResult {
 	reason: string;
 	/** Machine-readable outcome or primary detector reason. */
 	reasonCode:
-		"normal" | "insufficient_training_data" | "multiple_detectors" | NonNullable<DetectorResult["reasonCode"]>;
+		| "normal"
+		| "insufficient_training_data"
+		| "multiple_detectors"
+		| NonNullable<DetectorResult["reasonCode"]>;
 	/** Details of contributing detectors. */
 	detectors: DetectorDiagnostic[];
 }

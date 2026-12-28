@@ -17,7 +17,12 @@ export type PredictiveSelectionReason =
 	| "time-of-day-better";
 export type PredictiveTrainingSource = "history" | "persisted" | "live" | "mixed";
 export type PredictiveBootstrapReason =
-	"initial" | "missing-model" | "config-changed" | "legacy-model" | "algorithm-changed" | "incomplete-model";
+	| "initial"
+	| "missing-model"
+	| "config-changed"
+	| "legacy-model"
+	| "algorithm-changed"
+	| "incomplete-model";
 export const PREDICTIVE_ALGORITHM_VERSION = 8;
 export const PREDICTIVE_HISTORY_RAW_LIMIT = 100_000;
 
@@ -717,7 +722,12 @@ export interface PredictiveModelData {
 }
 
 type TrainingBasisRestoreReason =
-	"accepted" | "missing" | "empty" | "exceeds-maximum-training-points" | "invalid-value" | "invalid-timestamp";
+	| "accepted"
+	| "missing"
+	| "empty"
+	| "exceeds-maximum-training-points"
+	| "invalid-value"
+	| "invalid-timestamp";
 
 const MAX_HORIZON_MINUTES = 360;
 const MAX_POINTS = 10_000;
