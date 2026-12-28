@@ -364,7 +364,15 @@ If you find this adapter useful, you can support its development with a donation
   <img src=".github/Donate_eng.png" alt="Mit PayPal spenden" width="220">
 </a>
 
+## Development
+
+Use Node.js 24 or newer. Run `npm ci` and `npm ci --prefix src-admin`, then `npm run check`, `npm run lint`, `npm test` and `npm run build:full`. Use `npm run format` to apply the shared ioBroker Oxfmt style. The root Oxlint configuration also checks the React Admin sources.
+
 ## Changelog
+### **WORK IN PROGRESS**
+
+- (@Voodoo2man) Migrated development tooling to the shared ioBroker Oxlint/Oxfmt configuration and TypeScript 7.
+
 ### 0.6.0 (2026-12-23)
 
 - (Voodoo2man) Updated and hardened adapter and Admin dependencies, corrected source and context evaluation, and improved model integrity and monitoring.
