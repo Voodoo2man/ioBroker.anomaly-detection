@@ -736,8 +736,10 @@ function HistoryChart({
 	useEffect(() => {
 		cache.current.clear();
 		if (open) {
+			// eslint-disable-next-line react/set-state-in-effect -- Drop stale data immediately when its external source changes.
 			setData(undefined);
 		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- Opening/closing the chart alone must not clear its cache.
 	}, [refreshKey, socket, source.id, target]);
 	useEffect(() => {
 		if (!open || !socket?.sendTo) {
@@ -753,7 +755,8 @@ function HistoryChart({
 		setData(undefined);
 		setLoadError(false);
 		setLoading(true);
-		void latestRequest.current.run(
+		const request = latestRequest.current;
+		void request.run(
 			() =>
 				socket.sendTo!<ChartResponse>(target, "chartData", {
 					sourceId: source.id,
@@ -770,7 +773,7 @@ function HistoryChart({
 				onSettled: () => setLoading(false),
 			},
 		);
-		return () => latestRequest.current.invalidate();
+		return () => request.invalidate();
 	}, [hours, open, refreshKey, retryKey, socket, source.id, target]);
 	const samples = data?.samples || [];
 	const diagnostics = data?.diagnostics || [];
@@ -1525,6 +1528,7 @@ function ForecastCard({ source }: { source: Source }): React.JSX.Element {
 	const [detailsOpen, setDetailsOpen] = useState(false);
 	const diagnostics = forecast.diagnostics;
 	const actual = source.evaluation.actual;
+	// eslint-disable-next-line react/purity -- Keep the existing render-time fallback when the external forecast has no timestamps.
 	const currentTimestamp = forecast.generatedAt ?? source.evaluation.lastEvaluated ?? Date.now();
 	const chartData = prepareForecastChartData(actual, currentTimestamp, forecast.horizonMinutes, forecast.points);
 	const points = chartData.forecastPoints;
@@ -2096,8 +2100,9 @@ export function AnomalyDashboard(props: Props): React.JSX.Element {
 		return String(instance).includes(".") ? String(instance) : `${adapter}.${instance}`;
 	}, [props.adapterName, props.instance, props.oContext?.adapterName, props.oContext?.instance]);
 	useLayoutEffect(() => {
-		dashboardRefresh.current.setIdentity(socket, target);
-		return () => dashboardRefresh.current.invalidate();
+		const request = dashboardRefresh.current;
+		request.setIdentity(socket, target);
+		return () => request.invalidate();
 	}, [socket, target]);
 	const refresh = useCallback(() => {
 		dashboardRefresh.current.setIdentity(socket, target);
@@ -2113,8 +2118,10 @@ export function AnomalyDashboard(props: Props): React.JSX.Element {
 		});
 	}, [socket, props.data, target]);
 	useEffect(() => {
+		const request = dashboardRefresh.current;
+		// eslint-disable-next-line react/set-state-in-effect -- Refresh synchronizes the UI with the selected adapter and its external data.
 		void refresh();
-		return () => dashboardRefresh.current.invalidate();
+		return () => request.invalidate();
 	}, [refresh]);
 	return (
 		<Box sx={{ p: 2 }}>
