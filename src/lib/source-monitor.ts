@@ -343,7 +343,12 @@ export interface DiagnosticSnapshot {
 export type BaselineScope = "context" | "time" | "global" | "insufficient";
 
 export type ExplainabilityStatus =
-	"learning" | "normal" | "deviating" | "anomaly" | "insufficient_data" | "unavailable";
+	| "learning"
+	| "normal"
+	| "deviating"
+	| "anomaly"
+	| "insufficient_data"
+	| "unavailable";
 export type Severity = "normal" | "noticeable" | "high";
 
 /**
