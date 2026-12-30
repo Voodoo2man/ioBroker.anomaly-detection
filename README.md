@@ -410,4 +410,4 @@ Use Node.js 24 or newer. Run `npm ci` and `npm ci --prefix src-admin`, then `npm
 
 This adapter is licensed under the [MIT License](LICENSE).
 
-Copyright (c) 2026 Voodoo2man <Voodoo2man@outlook.de>
+Copyright (c) 2026-2027 Voodoo2man <Voodoo2man@outlook.de>
